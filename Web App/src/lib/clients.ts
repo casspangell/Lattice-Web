@@ -45,6 +45,7 @@ function mapClient(id: string, data: Record<string, unknown>): Client {
     phone: typeof data.phone === "string" ? data.phone : "",
     notes: typeof data.notes === "string" ? data.notes : "",
     status: isClientStatus(data.status) ? data.status : "active",
+    clientUid: typeof data.clientUid === "string" && data.clientUid ? data.clientUid : null,
     createdAt: toDate(data.createdAt),
     updatedAt: toDate(data.updatedAt),
   };

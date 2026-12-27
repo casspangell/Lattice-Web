@@ -14,7 +14,7 @@ export function Select({ id, label, className, children, ...props }: SelectProps
       <select
         id={selectId}
         className={cn(
-          "h-11 w-full rounded-xl border border-border bg-background px-3 text-sm text-foreground outline-none transition-colors duration-200 focus:border-accent",
+          "h-11 w-full appearance-none rounded-xl border border-border bg-background px-3 text-sm text-foreground outline-none transition-colors duration-200 focus:border-accent",
           className,
         )}
         {...props}

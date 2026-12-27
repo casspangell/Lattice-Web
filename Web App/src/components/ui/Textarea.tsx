@@ -3,14 +3,15 @@ import { cn } from "@/lib/utils";
 
 type TextareaProps = TextareaHTMLAttributes<HTMLTextAreaElement> & {
   label: string;
+  hideLabel?: boolean;
 };
 
-export function Textarea({ id, label, className, ...props }: TextareaProps) {
+export function Textarea({ id, label, hideLabel = false, className, ...props }: TextareaProps) {
   const textareaId = id ?? props.name;
 
   return (
     <label className="block space-y-2" htmlFor={textareaId}>
-      <span className="text-sm font-medium text-foreground">{label}</span>
+      {hideLabel ? <span className="sr-only">{label}</span> : <span className="text-sm font-medium text-foreground">{label}</span>}
       <textarea
         id={textareaId}
         className={cn(

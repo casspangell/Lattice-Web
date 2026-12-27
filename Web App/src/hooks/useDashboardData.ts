@@ -9,6 +9,7 @@ const EMPTY_STATS: DashboardStats = {
   totalClients: 0,
   activeClients: 0,
   totalProducts: 0,
+  totalAssignments: 0,
   activeAssignments: 0,
 };
 

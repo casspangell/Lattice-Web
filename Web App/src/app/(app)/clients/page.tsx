@@ -13,9 +13,11 @@ import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { Select } from "@/components/ui/Select";
 import { Spinner } from "@/components/ui/Spinner";
+import { TableFlash } from "@/components/ui/TableFlash";
 import { useToast } from "@/components/ui/ToastProvider";
 import { useAuth } from "@/hooks/useAuth";
 import { useClients } from "@/hooks/useClients";
+import { useTableFlash } from "@/hooks/useTableFlash";
 import {
   archiveClient,
   createClient,
@@ -37,7 +39,7 @@ export default function ClientsPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [sort, setSort] = useState<SortOption>("name-asc");
-  const [sortFlashKey, setSortFlashKey] = useState(0);
+  const { flashKey, flashTable } = useTableFlash();
   const [formOpen, setFormOpen] = useState(false);
   const [editingClient, setEditingClient] = useState<Client | null>(null);
   const [deletingClient, setDeletingClient] = useState<Client | null>(null);
@@ -192,14 +194,20 @@ export default function ClientsPage() {
           label="Search"
           name="search"
           value={search}
-          onChange={(event) => setSearch(event.target.value)}
+          onChange={(event) => {
+            setSearch(event.target.value);
+            flashTable();
+          }}
           placeholder="Search by name or email"
         />
         <Select
           label="Status"
           name="statusFilter"
           value={statusFilter}
-          onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
+          onChange={(event) => {
+            setStatusFilter(event.target.value as StatusFilter);
+            flashTable();
+          }}
         >
           <option value="all">All current</option>
           <option value="active">Active</option>
@@ -217,7 +225,7 @@ export default function ClientsPage() {
             }
 
             setSort(nextSort);
-            setSortFlashKey((key) => key + 1);
+            flashTable();
           }}
         >
           <option value="name-asc">Name A-Z</option>
@@ -243,7 +251,7 @@ export default function ClientsPage() {
       ) : null}
 
       {!loading && visibleClients.length > 0 ? (
-        <div className="relative">
+        <TableFlash flashKey={flashKey}>
           <ClientDirectory
             clients={visibleClients}
             onEdit={setEditingClient}
@@ -251,14 +259,7 @@ export default function ClientsPage() {
             onRestore={handleRestore}
             onDelete={setDeletingClient}
           />
-          {sortFlashKey > 0 ? (
-            <div
-              key={sortFlashKey}
-              aria-hidden="true"
-              className="animate-sort-flash pointer-events-none absolute inset-0 z-0 rounded-2xl bg-accent-secondary"
-            />
-          ) : null}
-        </div>
+        </TableFlash>
       ) : null}
 
       <Modal
@@ -313,7 +314,7 @@ export default function ClientsPage() {
         title="Delete client"
         description={
           deletingClient
-            ? `This will permanently delete ${getClientFullName(deletingClient.firstName, deletingClient.lastName)}. This cannot be undone.`
+            ? `This will permanently delete ${getClientFullName(deletingClient.firstName, deletingClient.lastName)}. Existing assignments will be kept as historical records. This cannot be undone.`
             : ""
         }
         confirmLabel="Delete client"

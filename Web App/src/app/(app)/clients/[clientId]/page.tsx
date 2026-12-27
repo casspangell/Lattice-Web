@@ -4,6 +4,7 @@ import { use, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
+import { AssignProductFlow } from "@/components/assignments/AssignProductFlow";
 import { AssignedProducts } from "@/components/clients/AssignedProducts";
 import { ClientActivityList } from "@/components/clients/ClientActivityList";
 import { ClientForm } from "@/components/clients/ClientForm";
@@ -16,7 +17,11 @@ import { Modal } from "@/components/ui/Modal";
 import { Spinner } from "@/components/ui/Spinner";
 import { Textarea } from "@/components/ui/Textarea";
 import { useToast } from "@/components/ui/ToastProvider";
+import { useAssignments } from "@/hooks/useAssignments";
 import { useAuth } from "@/hooks/useAuth";
+import { useClients } from "@/hooks/useClients";
+import { useProducts } from "@/hooks/useProducts";
+import { draftFromAssignment, updateAssignment } from "@/lib/assignments";
 import {
   archiveClient,
   deleteClient,
@@ -28,7 +33,7 @@ import {
 import { getFirestoreErrorMessage } from "@/lib/errors";
 import { getClientActivity } from "@/lib/firestore";
 import { formatShortDate, getClientFullName } from "@/lib/utils";
-import type { ActivityItem, Client, ClientInput } from "@/types";
+import type { ActivityItem, Assignment, Client, ClientInput } from "@/types";
 
 export default function ClientProfilePage({
   params,
@@ -37,6 +42,9 @@ export default function ClientProfilePage({
 }) {
   const { clientId } = use(params);
   const { user } = useAuth();
+  const { clients } = useClients(user?.uid);
+  const { products } = useProducts(user?.uid);
+  const { assignments } = useAssignments(user?.uid);
   const router = useRouter();
   const { notify } = useToast();
   const [client, setClient] = useState<Client | null>(null);
@@ -48,6 +56,7 @@ export default function ClientProfilePage({
   const [editOpen, setEditOpen] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [assignOpen, setAssignOpen] = useState(false);
 
   useEffect(() => {
     if (!user) {
@@ -206,6 +215,21 @@ export default function ClientProfilePage({
   }
 
   const fullName = getClientFullName(client.firstName, client.lastName);
+  const clientAssignments = assignments.filter((assignment) => assignment.clientId === client.id);
+
+  async function updateAssignmentStatus(assignment: Assignment, status: Assignment["status"]) {
+    if (!user) {
+      return;
+    }
+
+    try {
+      await updateAssignment(user.uid, assignment.id, draftFromAssignment(assignment), status, fullName);
+      await reload();
+      notify("success", status === "completed" ? "Assignment completed." : "Assignment discontinued.");
+    } catch (saveError) {
+      notify("error", getFirestoreErrorMessage(saveError));
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -224,6 +248,7 @@ export default function ClientProfilePage({
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button onClick={() => setAssignOpen(true)}>Assign Product</Button>
           {client.status !== "archived" ? (
             <Button variant="secondary" onClick={() => setEditOpen(true)}>
               Edit
@@ -290,8 +315,17 @@ export default function ClientProfilePage({
       </div>
 
       <div>
-        <h3 className="mb-3 text-base font-semibold text-foreground">Assigned products</h3>
-        <AssignedProducts />
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+          <h3 className="text-base font-semibold text-foreground">Assigned products</h3>
+          <Button variant="secondary" onClick={() => setAssignOpen(true)}>
+            Assign Product
+          </Button>
+        </div>
+        <AssignedProducts
+          assignments={clientAssignments}
+          onComplete={(assignment) => void updateAssignmentStatus(assignment, "completed")}
+          onDiscontinue={(assignment) => void updateAssignmentStatus(assignment, "discontinued")}
+        />
       </div>
 
       <ClientActivityList items={activity} />
@@ -312,6 +346,21 @@ export default function ClientProfilePage({
         />
       </Modal>
 
+      {user ? (
+        <AssignProductFlow
+          open={assignOpen}
+          uid={user.uid}
+          clients={clients}
+          products={products}
+          assignments={assignments}
+          defaultClientId={client.id}
+          onClose={() => {
+            setAssignOpen(false);
+            void reload();
+          }}
+        />
+      ) : null}
+
       <ConfirmDialog
         open={archiveOpen}
         title="Archive client"
@@ -326,7 +375,7 @@ export default function ClientProfilePage({
         key={deleteOpen ? `delete-${client.id}` : "delete-closed"}
         open={deleteOpen}
         title="Delete client"
-        description={`This will permanently delete ${fullName}. This cannot be undone.`}
+        description={`This will permanently delete ${fullName}. Existing assignments will be kept as historical records. This cannot be undone.`}
         confirmLabel="Delete client"
         requireAcknowledgement
         busy={saving}

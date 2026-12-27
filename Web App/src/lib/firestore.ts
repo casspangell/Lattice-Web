@@ -127,7 +127,13 @@ export async function getUserProfile(uid: string): Promise<UserProfile | null> {
 
 export async function logActivity(
   uid: string,
-  activity: { type: ActivityType; message: string; clientId?: string },
+  activity: {
+    type: ActivityType;
+    message: string;
+    clientId?: string;
+    productId?: string;
+    assignmentId?: string;
+  },
 ): Promise<void> {
   const activityRef = doc(userCollection(uid, "activity"));
 
@@ -135,6 +141,8 @@ export async function logActivity(
     type: activity.type,
     message: activity.message,
     clientId: activity.clientId ?? null,
+    productId: activity.productId ?? null,
+    assignmentId: activity.assignmentId ?? null,
     createdAt: serverTimestamp(),
   });
 }
@@ -144,19 +152,29 @@ export async function getDashboardStats(uid: string): Promise<DashboardStats> {
   const productsRef = userCollection(uid, "products");
   const assignmentsRef = userCollection(uid, "assignments");
 
-  const [totalClients, archivedClients, activeClients, totalProducts, activeAssignments] =
-    await Promise.all([
-      getCountFromServer(clientsRef),
-      getCountFromServer(query(clientsRef, where("status", "==", "archived"))),
-      getCountFromServer(query(clientsRef, where("status", "==", "active"))),
-      getCountFromServer(productsRef),
-      getCountFromServer(query(assignmentsRef, where("status", "==", "active"))),
-    ]);
+  const [
+    totalClients,
+    archivedClients,
+    activeClients,
+    totalProducts,
+    archivedProducts,
+    totalAssignments,
+    activeAssignments,
+  ] = await Promise.all([
+    getCountFromServer(clientsRef),
+    getCountFromServer(query(clientsRef, where("status", "==", "archived"))),
+    getCountFromServer(query(clientsRef, where("status", "==", "active"))),
+    getCountFromServer(productsRef),
+    getCountFromServer(query(productsRef, where("status", "==", "archived"))),
+    getCountFromServer(assignmentsRef),
+    getCountFromServer(query(assignmentsRef, where("status", "==", "active"))),
+  ]);
 
   return {
     totalClients: Math.max(totalClients.data().count - archivedClients.data().count, 0),
     activeClients: activeClients.data().count,
-    totalProducts: totalProducts.data().count,
+    totalProducts: Math.max(totalProducts.data().count - archivedProducts.data().count, 0),
+    totalAssignments: totalAssignments.data().count,
     activeAssignments: activeAssignments.data().count,
   };
 }
@@ -177,6 +195,8 @@ export async function getRecentActivity(uid: string, maxItems = 8): Promise<Acti
       type: (data.type as ActivityType) ?? "account_created",
       message: typeof data.message === "string" ? data.message : "Activity recorded",
       clientId: typeof data.clientId === "string" ? data.clientId : undefined,
+      productId: typeof data.productId === "string" ? data.productId : undefined,
+      assignmentId: typeof data.assignmentId === "string" ? data.assignmentId : undefined,
       createdAt: toDate(data.createdAt),
     };
   });

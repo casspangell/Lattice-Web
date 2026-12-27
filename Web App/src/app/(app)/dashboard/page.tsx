@@ -46,6 +46,12 @@ export default function DashboardPage() {
           loading={loading}
         />
         <StatCard
+          label="Total Assignments"
+          value={stats.totalAssignments}
+          icon={ClipboardCheck}
+          loading={loading}
+        />
+        <StatCard
           label="Active Product Assignments"
           value={stats.activeAssignments}
           icon={ClipboardCheck}

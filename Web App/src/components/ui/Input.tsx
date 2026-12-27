@@ -4,14 +4,15 @@ import { cn } from "@/lib/utils";
 type InputProps = InputHTMLAttributes<HTMLInputElement> & {
   label: string;
   error?: string;
+  hideLabel?: boolean;
 };
 
-export function Input({ id, label, error, className, ...props }: InputProps) {
+export function Input({ id, label, error, hideLabel = false, className, ...props }: InputProps) {
   const inputId = id ?? props.name;
 
   return (
     <label className="block space-y-2" htmlFor={inputId}>
-      <span className="text-sm font-medium text-foreground">{label}</span>
+      {hideLabel ? <span className="sr-only">{label}</span> : <span className="text-sm font-medium text-foreground">{label}</span>}
       <input
         id={inputId}
         className={cn(

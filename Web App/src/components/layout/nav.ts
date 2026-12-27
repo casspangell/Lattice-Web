@@ -1,10 +1,10 @@
 import {
   ClipboardList,
   LayoutDashboard,
+  MessageSquare,
   Package,
   Settings,
   Users,
-  CalendarClock,
   type LucideIcon,
 } from "lucide-react";
 
@@ -19,6 +19,6 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/clients", label: "Clients", icon: Users },
   { href: "/products", label: "Product Catalog", icon: Package },
   { href: "/assignments", label: "Assignments", icon: ClipboardList },
-  { href: "/follow-ups", label: "Follow-ups", icon: CalendarClock },
+  { href: "/follow-ups", label: "Message Portal", icon: MessageSquare },
   { href: "/settings", label: "Settings", icon: Settings },
 ];

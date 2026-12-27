@@ -1,12 +1,92 @@
-import { Package } from "lucide-react";
-import { EmptyState } from "@/components/ui/EmptyState";
+"use client";
 
-export function AssignedProducts() {
+import Link from "next/link";
+import { Package } from "lucide-react";
+import { AssignmentStatusBadge } from "@/components/assignments/AssignmentStatusBadge";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { formatShortDate } from "@/lib/utils";
+import type { Assignment } from "@/types";
+
+type AssignedProductsProps = {
+  assignments: Assignment[];
+  onComplete: (assignment: Assignment) => void;
+  onDiscontinue: (assignment: Assignment) => void;
+};
+
+export function AssignedProducts({ assignments, onComplete, onDiscontinue }: AssignedProductsProps) {
+  if (assignments.length === 0) {
+    return (
+      <EmptyState
+        icon={Package}
+        title="No assigned products"
+        description="Assign a catalog product to this client. Custom dosage stays on the assignment and does not change the catalog product."
+      />
+    );
+  }
+
   return (
-    <EmptyState
-      icon={Package}
-      title="No assigned products"
-      description="Product assignments will appear here after the catalog and assignment tools are added."
-    />
+    <div className="grid gap-3">
+      {assignments.map((assignment) => (
+        <Card key={assignment.id} className="space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="font-medium text-foreground">{assignment.productSnapshot.name}</p>
+              <p className="mt-1 text-sm text-muted">
+                {assignment.productSnapshot.brand || "No brand"} · {assignment.productSnapshot.category || "No category"}
+              </p>
+            </div>
+            <AssignmentStatusBadge status={assignment.status} />
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div>
+              <p className="text-xs uppercase tracking-[0.16em] text-muted">Dosage</p>
+              <p className="mt-1 text-sm text-foreground">
+                {[assignment.dosage, assignment.dosageUnit].filter(Boolean).join(" ") || "—"}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs uppercase tracking-[0.16em] text-muted">Frequency</p>
+              <p className="mt-1 text-sm text-foreground">{assignment.frequency || "—"}</p>
+            </div>
+            <div>
+              <p className="text-xs uppercase tracking-[0.16em] text-muted">Recommended time</p>
+              <p className="mt-1 text-sm text-foreground">{assignment.recommendedTime || "—"}</p>
+            </div>
+            <div>
+              <p className="text-xs uppercase tracking-[0.16em] text-muted">Start date</p>
+              <p className="mt-1 text-sm text-foreground">{formatShortDate(assignment.startDate)}</p>
+            </div>
+            <div>
+              <p className="text-xs uppercase tracking-[0.16em] text-muted">End date</p>
+              <p className="mt-1 text-sm text-foreground">{formatShortDate(assignment.endDate)}</p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Link href={`/assignments/${assignment.id}`}>
+              <Button variant="secondary" size="sm">
+                View
+              </Button>
+            </Link>
+            <Link href={`/assignments/${assignment.id}?edit=1`}>
+              <Button variant="secondary" size="sm">
+                Edit
+              </Button>
+            </Link>
+            {assignment.status === "active" ? (
+              <>
+                <Button variant="secondary" size="sm" onClick={() => onComplete(assignment)}>
+                  Mark completed
+                </Button>
+                <Button variant="secondary" size="sm" onClick={() => onDiscontinue(assignment)}>
+                  Discontinue
+                </Button>
+              </>
+            ) : null}
+          </div>
+        </Card>
+      ))}
+    </div>
   );
 }

@@ -41,7 +41,7 @@ export function UserMenu() {
         <span className="hidden min-w-0 sm:block">
           <span className="block truncate text-sm font-medium text-foreground">{firstName}</span>
         </span>
-        <ChevronDown className="h-4 w-4 text-muted" />
+        <ChevronDown className="mr-1 h-4 w-4 text-muted" />
       </button>
 
       {open ? (

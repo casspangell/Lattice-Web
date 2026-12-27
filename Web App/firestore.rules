@@ -10,6 +10,26 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == uid;
     }
 
+    function clientLinkPath(clientUid) {
+      return /databases/$(database)/documents/clientLinks/$(clientUid);
+    }
+
+    function conversationPath(ownerUid, conversationId) {
+      return /databases/$(database)/documents/users/$(ownerUid)/conversations/$(conversationId);
+    }
+
+    function isLinkedClient(ownerUid) {
+      return isSignedIn()
+        && exists(clientLinkPath(request.auth.uid))
+        && get(clientLinkPath(request.auth.uid)).data.ownerUid == ownerUid;
+    }
+
+    function isConversationClient(ownerUid, conversationId) {
+      return isLinkedClient(ownerUid)
+        && exists(conversationPath(ownerUid, conversationId))
+        && get(conversationPath(ownerUid, conversationId)).data.clientUid == request.auth.uid;
+    }
+
     function isValidUserProfile() {
       return request.resource.data.keys().hasAll(['firstName', 'lastName', 'email', 'createdAt', 'updatedAt'])
         && request.resource.data.firstName is string
@@ -29,7 +49,122 @@ service cloud.firestore {
         && request.resource.data.notes is string
         && request.resource.data.status in ['active', 'inactive', 'archived']
         && request.resource.data.firstName.size() > 0
-        && request.resource.data.lastName.size() > 0;
+        && request.resource.data.lastName.size() > 0
+        && (!('clientUid' in request.resource.data) || request.resource.data.clientUid == null || request.resource.data.clientUid is string);
+    }
+
+    function clientUidUnchanged() {
+      return request.resource.data.get('clientUid', null) == resource.data.get('clientUid', null);
+    }
+
+    function isValidProductCategory() {
+      return request.resource.data.keys().hasAll(['name', 'createdAt', 'updatedAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0;
+    }
+
+    function isValidAssignment() {
+      return request.resource.data.keys().hasAll([
+          'clientId',
+          'productId',
+          'dosage',
+          'dosageUnit',
+          'frequency',
+          'recommendedTime',
+          'duration',
+          'instructions',
+          'additionalInstructions',
+          'notes',
+          'status',
+          'productSnapshot',
+          'history',
+          'createdAt',
+          'updatedAt'
+        ])
+        && request.resource.data.clientId is string
+        && request.resource.data.clientId.size() > 0
+        && request.resource.data.productId is string
+        && request.resource.data.productId.size() > 0
+        && request.resource.data.status in ['active', 'completed', 'discontinued']
+        && request.resource.data.productSnapshot is map
+        && request.resource.data.history is list
+        && (request.resource.data.startDate == null || request.resource.data.startDate is timestamp)
+        && (request.resource.data.endDate == null || request.resource.data.endDate is timestamp);
+    }
+
+    function isValidProduct() {
+      return request.resource.data.keys().hasAll(['name', 'description', 'category', 'status', 'selectedFields', 'createdAt', 'updatedAt'])
+        && request.resource.data.name is string
+        && request.resource.data.description is string
+        && request.resource.data.category is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.status in ['active', 'inactive', 'archived']
+        && request.resource.data.selectedFields is list;
+    }
+
+    function isValidConversation() {
+      return request.resource.data.keys().hasAll([
+          'clientId',
+          'clientName',
+          'clientUid',
+          'lastMessage',
+          'lastMessageAt',
+          'unreadCountForOwner',
+          'unreadCountForClient',
+          'createdAt',
+          'updatedAt'
+        ])
+        && request.resource.data.clientId is string
+        && request.resource.data.clientId.size() > 0
+        && request.resource.data.clientName is string
+        && (request.resource.data.clientUid == null || request.resource.data.clientUid is string)
+        && request.resource.data.lastMessage is string
+        && (request.resource.data.lastMessageAt == null || request.resource.data.lastMessageAt is timestamp)
+        && request.resource.data.unreadCountForOwner is int
+        && request.resource.data.unreadCountForClient is int;
+    }
+
+    function isValidInvite() {
+      return request.resource.data.keys().hasAll(['clientId', 'codeHash', 'expiresAt', 'usedAt', 'usedByUid', 'createdAt', 'updatedAt'])
+        && request.resource.data.clientId is string
+        && request.resource.data.clientId.size() > 0
+        && request.resource.data.codeHash is string
+        && request.resource.data.codeHash.size() == 64
+        && request.resource.data.expiresAt is timestamp
+        && (request.resource.data.usedAt == null || request.resource.data.usedAt is timestamp)
+        && (request.resource.data.usedByUid == null || request.resource.data.usedByUid is string);
+    }
+
+    function isValidMessage() {
+      return request.resource.data.keys().hasAll([
+          'senderId',
+          'senderType',
+          'subject',
+          'body',
+          'status',
+          'createdAt',
+          'sentAt',
+          'readAt',
+          'scheduledAt',
+          'updatedAt'
+        ])
+        && request.resource.data.senderId is string
+        && request.resource.data.senderType in ['owner', 'client']
+        && request.resource.data.subject is string
+        && request.resource.data.body is string
+        && request.resource.data.body.size() > 0
+        && request.resource.data.status in ['draft', 'scheduled', 'sent', 'delivered', 'read', 'failed']
+        && (request.resource.data.sentAt == null || request.resource.data.sentAt is timestamp)
+        && (request.resource.data.readAt == null || request.resource.data.readAt is timestamp)
+        && (request.resource.data.scheduledAt == null || request.resource.data.scheduledAt is timestamp);
+    }
+
+    function messageIdentityUnchanged() {
+      return request.resource.data.senderId == resource.data.senderId
+        && request.resource.data.senderType == resource.data.senderType
+        && request.resource.data.subject == resource.data.subject
+        && request.resource.data.body == resource.data.body
+        && request.resource.data.createdAt == resource.data.createdAt;
     }
 
     match /users/{uid} {
@@ -40,20 +175,106 @@ service cloud.firestore {
 
       match /clients/{clientId} {
         allow read, delete: if isOwner(uid);
-        allow create, update: if isOwner(uid) && isValidClient();
+        allow create: if isOwner(uid) && isValidClient()
+          && (!('clientUid' in request.resource.data) || request.resource.data.clientUid == null);
+        allow update: if isOwner(uid) && isValidClient() && clientUidUnchanged();
       }
 
       match /products/{productId} {
-        allow read, write: if isOwner(uid);
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) && isValidProduct();
+      }
+
+      match /productCategories/{categoryId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) && isValidProductCategory();
       }
 
       match /assignments/{assignmentId} {
-        allow read, write: if isOwner(uid);
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) && isValidAssignment();
       }
 
       match /activity/{activityId} {
         allow read, write: if isOwner(uid);
       }
+
+      match /clientInvites/{inviteId} {
+        allow read, delete: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidInvite()
+          && request.resource.data.usedAt == null
+          && request.resource.data.usedByUid == null;
+        allow update: if isOwner(uid) && isValidInvite();
+      }
+
+      match /conversations/{conversationId} {
+        allow read: if isOwner(uid) || (isLinkedClient(uid) && resource.data.clientUid == request.auth.uid);
+        allow create: if isOwner(uid) && isValidConversation() && request.resource.data.clientId == conversationId;
+        allow update: if isValidConversation() && (
+          (isOwner(uid)
+            && request.resource.data.clientId == resource.data.clientId
+            && request.resource.data.clientUid == resource.data.clientUid)
+          || (isConversationClient(uid, conversationId)
+            && request.resource.data.clientId == resource.data.clientId
+            && request.resource.data.clientUid == resource.data.clientUid
+            && request.resource.data.clientName == resource.data.clientName
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['lastMessage', 'lastMessageAt', 'unreadCountForOwner', 'unreadCountForClient', 'updatedAt']))
+        );
+        allow delete: if isOwner(uid);
+
+        match /messages/{messageId} {
+          allow read: if isOwner(uid) || (
+            isConversationClient(uid, conversationId)
+            && resource.data.status in ['sent', 'delivered', 'read', 'failed']
+          );
+          allow create: if isValidMessage() && (
+            (isOwner(uid)
+              && request.resource.data.senderType == 'owner'
+              && request.resource.data.senderId == uid
+              && request.resource.data.status in ['draft', 'scheduled', 'sent', 'failed'])
+            || (isConversationClient(uid, conversationId)
+              && request.resource.data.senderType == 'client'
+              && request.resource.data.senderId == request.auth.uid
+              && request.resource.data.status == 'sent')
+          );
+          allow update: if isValidMessage() && messageIdentityUnchanged() && (
+            (isOwner(uid) && request.resource.data.status in ['draft', 'scheduled', 'sent', 'failed', 'read'])
+            || (isConversationClient(uid, conversationId)
+              && resource.data.senderType == 'owner'
+              && request.resource.data.status in ['delivered', 'read']
+              && request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(['status', 'readAt', 'updatedAt']))
+            || (isOwner(uid)
+              && resource.data.senderType == 'client'
+              && request.resource.data.status == 'read'
+              && request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(['status', 'readAt', 'updatedAt']))
+          );
+          allow delete: if isOwner(uid) && resource.data.status in ['draft', 'scheduled', 'failed'];
+        }
+      }
+    }
+
+    match /clientLinks/{clientUid} {
+      allow read: if isSignedIn() && (request.auth.uid == clientUid || resource.data.ownerUid == request.auth.uid);
+      allow write: if false;
+
+      match /devices/{deviceId} {
+        allow read: if isSignedIn() && request.auth.uid == clientUid;
+        allow create, update: if isSignedIn()
+          && request.auth.uid == clientUid
+          && request.resource.data.keys().hasAll(['token', 'platform', 'invalid', 'updatedAt'])
+          && request.resource.data.token is string
+          && request.resource.data.token.size() > 0
+          && request.resource.data.platform in ['ios']
+          && request.resource.data.invalid is bool;
+        allow delete: if isSignedIn() && request.auth.uid == clientUid;
+      }
+    }
+
+    match /inviteCodes/{codeHash} {
+      allow read, write: if false;
     }
 
     match /{document=**} {
