@@ -1,7 +1,6 @@
 "use client";
 
-import { useState } from "react";
-import { Bell, Menu } from "lucide-react";
+import { Menu } from "lucide-react";
 import { UserMenu } from "@/components/layout/UserMenu";
 import { ThemeToggle } from "@/components/theme/ThemeToggle";
 import { useAuth } from "@/hooks/useAuth";
@@ -13,7 +12,6 @@ type HeaderProps = {
 
 export function Header({ onMenuClick }: HeaderProps) {
   const { user, profile } = useAuth();
-  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const firstName = profile?.firstName || user?.displayName?.split(" ")[0] || "there";
 
   return (
@@ -38,21 +36,6 @@ export function Header({ onMenuClick }: HeaderProps) {
 
         <div className="flex items-center gap-2">
           <ThemeToggle />
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setNotificationsOpen((current) => !current)}
-              className="rounded-xl border border-border bg-card p-2 text-muted transition-colors hover:text-foreground"
-              aria-label="Notifications"
-            >
-              <Bell className="h-5 w-5" />
-            </button>
-            {notificationsOpen ? (
-              <div className="absolute right-0 z-20 mt-2 w-64 rounded-2xl border border-border bg-card p-4 text-sm text-muted shadow-xl">
-                No notifications yet.
-              </div>
-            ) : null}
-          </div>
           <UserMenu />
         </div>
       </div>

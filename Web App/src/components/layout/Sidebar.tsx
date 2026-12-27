@@ -60,6 +60,7 @@ export function Sidebar({ open, onClose }: SidebarProps) {
                 onClick={onClose}
                 className={cn(
                   "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors duration-200",
+                  item.href === "/tutorial" && "mt-10",
                   active
                     ? "bg-card text-foreground"
                     : "text-muted hover:bg-card/70 hover:text-foreground",

@@ -1,4 +1,5 @@
 import {
+  BookOpen,
   ClipboardList,
   LayoutDashboard,
   MessageSquare,
@@ -21,4 +22,5 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/assignments", label: "Assignments", icon: ClipboardList },
   { href: "/follow-ups", label: "Message Portal", icon: MessageSquare },
   { href: "/settings", label: "Settings", icon: Settings },
+  { href: "/tutorial", label: "Tutorial", icon: BookOpen },
 ];
