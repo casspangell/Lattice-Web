@@ -1,6 +1,8 @@
 @import "tailwindcss";
 @import "../styles/tokens.css";
 
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
 @theme inline {
   --color-background: var(--lattice-bg);
   --color-sidebar: var(--lattice-sidebar);
@@ -10,6 +12,18 @@
   --color-accent-secondary: var(--lattice-accent-secondary);
   --color-foreground: var(--lattice-text);
   --color-muted: var(--lattice-text-secondary);
+  --color-hover: var(--lattice-hover);
+  --color-elevated: var(--lattice-elevated);
+  --color-danger: var(--lattice-danger);
+  --color-danger-bg: var(--lattice-danger-bg);
+  --color-danger-border: var(--lattice-danger-border);
+  --color-danger-input: var(--lattice-danger-input);
+  --color-success: var(--lattice-success);
+  --color-success-bg: var(--lattice-success-bg);
+  --color-success-border: var(--lattice-success-border);
+  --color-caution: var(--lattice-caution);
+  --color-caution-bg: var(--lattice-caution-bg);
+  --color-caution-border: var(--lattice-caution-border);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
@@ -40,6 +54,10 @@ select {
   background-repeat: no-repeat;
   background-position: right 12px center;
   padding-right: 2.25rem;
+}
+
+[data-theme="light"] select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%236f6a7c' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
 }
 
 input:-webkit-autofill,

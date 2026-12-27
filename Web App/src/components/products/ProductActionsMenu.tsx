@@ -107,7 +107,7 @@ export function ProductActionsMenu({
           )}
           <button
             type="button"
-            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm text-[#e8a0b0] hover:bg-background"
+            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm text-danger hover:bg-background"
             onClick={() => {
               setOpen(false);
               onDelete(product);

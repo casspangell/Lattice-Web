@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Bell, Menu } from "lucide-react";
 import { UserMenu } from "@/components/layout/UserMenu";
+import { ThemeToggle } from "@/components/theme/ThemeToggle";
 import { useAuth } from "@/hooks/useAuth";
 import { formatFullDate, getGreeting } from "@/lib/utils";
 
@@ -36,6 +37,7 @@ export function Header({ onMenuClick }: HeaderProps) {
         </div>
 
         <div className="flex items-center gap-2">
+          <ThemeToggle />
           <div className="relative">
             <button
               type="button"

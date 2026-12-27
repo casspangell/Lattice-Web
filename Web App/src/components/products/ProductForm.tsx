@@ -136,7 +136,7 @@ export function ProductForm({
   return (
     <>
       <form className="space-y-5" onSubmit={handleSubmit}>
-        {error ? <p className="text-sm text-[#e8a0b0]">{error}</p> : null}
+        {error ? <p className="text-sm text-danger">{error}</p> : null}
 
         <Input
           label="Product Name"

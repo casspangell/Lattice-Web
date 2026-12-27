@@ -18,7 +18,7 @@ export function MessageStatusBadge({ status }: { status: MessageStatus }) {
         status === "read" || status === "delivered"
           ? "border-accent/40 bg-accent/15 text-accent-secondary"
           : status === "failed"
-            ? "border-[#6d3b48] bg-[#2a1d28] text-[#f0c2cc]"
+            ? "border-danger-border bg-danger-bg text-danger"
             : "border-border bg-background text-muted",
       )}
     >

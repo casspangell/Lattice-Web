@@ -122,7 +122,7 @@ export function ProductCategorySelect({ value, onChange }: ProductCategorySelect
             placeholder="Enter a category name"
             autoFocus
           />
-          {error ? <p className="text-sm text-[#e8a0b0]">{error}</p> : null}
+          {error ? <p className="text-sm text-danger">{error}</p> : null}
           <div className="flex justify-end gap-3">
             <Button variant="secondary" onClick={closePopup}>
               Cancel

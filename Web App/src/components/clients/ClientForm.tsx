@@ -59,7 +59,7 @@ export function ClientForm({
 
   return (
     <form className="space-y-4" onSubmit={handleSubmit}>
-      {error ? <p className="text-sm text-[#e8a0b0]">{error}</p> : null}
+      {error ? <p className="text-sm text-danger">{error}</p> : null}
       <div className="grid gap-4 sm:grid-cols-2">
         <Input
           label="First name"

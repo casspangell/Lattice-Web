@@ -6,8 +6,8 @@ type AlertProps = {
 };
 
 const toneClasses = {
-  error: "border-[#6d3b48] bg-[#2a1d28] text-[#f0c2cc]",
-  success: "border-[#3d5a4a] bg-[#1c2822] text-[#b7d7c4]",
+  error: "border-danger-border bg-danger-bg text-danger",
+  success: "border-success-border bg-success-bg text-success",
   info: "border-border bg-background text-muted",
 };
 

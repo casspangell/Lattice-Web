@@ -13,9 +13,9 @@ const variantClasses: Record<ButtonVariant, string> = {
   primary:
     "bg-accent text-white hover:bg-accent-secondary hover:text-background disabled:hover:bg-accent disabled:hover:text-white",
   secondary:
-    "border border-border bg-card text-foreground hover:border-accent/60 hover:bg-[#282436]",
+    "border border-border bg-card text-foreground hover:border-accent/60 hover:bg-hover",
   ghost: "text-muted hover:bg-card hover:text-foreground",
-  danger: "border border-border bg-transparent text-[#e8a0b0] hover:bg-[#2a1d28]",
+  danger: "border border-border bg-transparent text-danger hover:bg-danger-bg",
 };
 
 const sizeClasses: Record<ButtonSize, string> = {

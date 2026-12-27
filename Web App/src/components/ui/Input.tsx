@@ -17,12 +17,12 @@ export function Input({ id, label, error, hideLabel = false, className, ...props
         id={inputId}
         className={cn(
           "h-11 w-full rounded-xl border bg-background px-3 text-sm text-foreground outline-none transition-colors duration-200 placeholder:text-muted/70 focus:border-accent",
-          error ? "border-[#c9788a]" : "border-border",
+          error ? "border-danger-input" : "border-border",
           className,
         )}
         {...props}
       />
-      {error ? <span className="block text-sm text-[#e8a0b0]">{error}</span> : null}
+      {error ? <span className="block text-sm text-danger">{error}</span> : null}
     </label>
   );
 }
