@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Logo } from "@/components/layout/Logo";
+import { ThemeToggle } from "@/components/theme/ThemeToggle";
 
 type AuthScreenProps = {
   title: string;
@@ -27,7 +28,10 @@ export function AuthScreen({ title, description, children }: AuthScreenProps) {
         <p className="text-sm text-muted">Secure access for individual accounts.</p>
       </aside>
 
-      <main className="flex items-center justify-center px-4 py-10 sm:px-8">
+      <main className="relative flex items-center justify-center px-4 py-10 sm:px-8">
+        <div className="absolute top-4 right-4 sm:top-6 sm:right-6">
+          <ThemeToggle />
+        </div>
         <div className="w-full max-w-md">
           <div className="mb-8 lg:hidden">
             <Logo href="/login" />
