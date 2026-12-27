@@ -1,0 +1,57 @@
+@import "tailwindcss";
+@import "../styles/tokens.css";
+
+@theme inline {
+  --color-background: var(--lattice-bg);
+  --color-sidebar: var(--lattice-sidebar);
+  --color-card: var(--lattice-card);
+  --color-border: var(--lattice-border);
+  --color-accent: var(--lattice-accent);
+  --color-accent-secondary: var(--lattice-accent-secondary);
+  --color-foreground: var(--lattice-text);
+  --color-muted: var(--lattice-text-secondary);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+html,
+body {
+  min-height: 100%;
+  background: var(--lattice-bg);
+  color: var(--lattice-text);
+}
+
+body {
+  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+}
+
+* {
+  border-color: var(--lattice-border);
+}
+
+::selection {
+  background: color-mix(in srgb, var(--lattice-accent) 40%, transparent);
+  color: var(--lattice-text);
+}
+
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--lattice-text);
+  caret-color: var(--lattice-text);
+  box-shadow: 0 0 0 1000px var(--lattice-card) inset;
+  transition: background-color 9999s ease-out;
+}
+
+@keyframes sort-flash {
+  0% {
+    opacity: 0.2;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.animate-sort-flash {
+  animation: sort-flash 280ms ease-out forwards;
+}
