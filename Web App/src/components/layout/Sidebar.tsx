@@ -87,7 +87,7 @@ export function Sidebar({ open, onClose }: SidebarProps) {
                 <span className="min-w-0 flex-1">{item.label}</span>
                 {item.href === "/assignments" && newOrderCount > 0 ? (
                   <span
-                    className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#f08a24] px-1.5 text-[11px] font-semibold leading-none text-white"
+                    className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#f08a24] px-1.5 text-[11px] font-semibold leading-none text-[#111019]"
                     aria-label={`${newOrderCount} new ${newOrderCount === 1 ? "order" : "orders"}`}
                   >
                     {newOrderCount > 99 ? "99+" : newOrderCount}
@@ -95,7 +95,7 @@ export function Sidebar({ open, onClose }: SidebarProps) {
                 ) : null}
                 {item.href === "/follow-ups" && unreadMessageCount > 0 ? (
                   <span
-                    className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#f08a24] px-1.5 text-[11px] font-semibold leading-none text-white"
+                    className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#f08a24] px-1.5 text-[11px] font-semibold leading-none text-[#111019]"
                     aria-label={`${unreadMessageCount} unread ${unreadMessageCount === 1 ? "message" : "messages"}`}
                   >
                     {unreadMessageCount > 99 ? "99+" : unreadMessageCount}

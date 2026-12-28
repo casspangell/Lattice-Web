@@ -21,8 +21,7 @@ export function AuthScreen({ title, description, children }: AuthScreenProps) {
             Keep clients, products, and assignments in one place.
           </h1>
           <p className="max-w-sm text-sm leading-6 text-muted">
-            Lattice gives each account a private workspace for managing relationships and catalog
-            activity.
+            Lattice gives you a private workspace for managing relationships and catalog activity.
           </p>
         </div>
         <p className="text-sm text-muted">Secure access for individual accounts.</p>
