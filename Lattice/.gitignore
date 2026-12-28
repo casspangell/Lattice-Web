@@ -1,0 +1,34 @@
+# macOS
+.DS_Store
+
+# Xcode per-user state (window layout, breakpoints, personal schemes)
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+*.xccheckout
+
+# Build output
+build/
+DerivedData/
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Xcode result bundles and archives
+*.xcresult
+*.xcarchive
+
+# Swift Package Manager
+.build/
+.swiftpm/
+# Package.resolved is intentionally tracked so builds use the same dependency versions.
+
+# Fastlane
+fastlane/report.xml
+fastlane/Preview.html
+fastlane/screenshots/**/*.png
+fastlane/test_output
+
+# Firebase config: download from the Firebase console (project lattice-660b1) and place at
+# Lattice/GoogleService-Info.plist. Kept out of the repo.
+GoogleService-Info.plist
