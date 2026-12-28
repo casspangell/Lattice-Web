@@ -1,9 +1,12 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Package, PackagePlus } from "lucide-react";
+import { Suspense, useMemo, useState } from "react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Package, PackagePlus, RefreshCw } from "lucide-react";
 import { ProductDirectory } from "@/components/products/ProductDirectory";
 import { ProductForm } from "@/components/products/ProductForm";
+import { ProductReorderList } from "@/components/products/ProductReorderList";
 import { StatCard } from "@/components/dashboard/StatCard";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -15,7 +18,9 @@ import { Select } from "@/components/ui/Select";
 import { Spinner } from "@/components/ui/Spinner";
 import { TableFlash } from "@/components/ui/TableFlash";
 import { useToast } from "@/components/ui/ToastProvider";
+import { useAssignments } from "@/hooks/useAssignments";
 import { useAuth } from "@/hooks/useAuth";
+import { useClients } from "@/hooks/useClients";
 import { useProducts } from "@/hooks/useProducts";
 import { useTableFlash } from "@/hooks/useTableFlash";
 import {
@@ -26,14 +31,20 @@ import {
   updateProduct,
 } from "@/lib/products";
 import { getFirestoreErrorMessage } from "@/lib/errors";
+import { getClientFullName } from "@/lib/utils";
 import type { Product, ProductInput } from "@/types";
 
 type StatusFilter = "all" | "active" | "inactive" | "archived";
 type SortOption = "name-asc" | "name-desc" | "date-desc" | "date-asc";
+type CatalogView = "all" | "active" | "reorder" | "archived";
 
-export default function ProductsPage() {
+function ProductsPageContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const { user } = useAuth();
   const { products, loading, error } = useProducts(user?.uid);
+  const { assignments, loading: assignmentsLoading } = useAssignments(user?.uid);
+  const { clients } = useClients(user?.uid);
   const { notify } = useToast();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
@@ -44,12 +55,57 @@ export default function ProductsPage() {
   const [deletingProduct, setDeletingProduct] = useState<Product | null>(null);
   const [archivingProduct, setArchivingProduct] = useState<Product | null>(null);
   const [saving, setSaving] = useState(false);
+  const [catalogView, setCatalogView] = useState<CatalogView>("all");
+  const ordersParam = searchParams.get("orders");
+  const activeView: CatalogView =
+    ordersParam === "archived" ? "archived" : ordersParam === "open" ? "reorder" : catalogView;
+
+  const clientNames = useMemo(() => {
+    return Object.fromEntries(
+      clients.map((client) => [client.id, getClientFullName(client.firstName, client.lastName)]),
+    );
+  }, [clients]);
+
+  const reorderAssignments = useMemo(() => {
+    return assignments
+      .filter((assignment) => assignment.status === "active" && assignment.reorderRequested)
+      .sort(
+        (left, right) =>
+          (right.reorderRequestedAt?.getTime() ?? 0) - (left.reorderRequestedAt?.getTime() ?? 0),
+      );
+  }, [assignments]);
+
+  const archivedOrders = useMemo(() => {
+    return assignments
+      .filter((assignment) => !assignment.reorderRequested && assignment.reorderRequestedAt)
+      .sort((left, right) => (right.updatedAt?.getTime() ?? 0) - (left.updatedAt?.getTime() ?? 0));
+  }, [assignments]);
+
+  function showCatalog(view: CatalogView) {
+    setCatalogView(view);
+
+    if (view === "archived") {
+      router.replace("/products?orders=archived");
+      return;
+    }
+
+    if (view === "reorder") {
+      router.replace("/products?orders=open");
+      return;
+    }
+
+    router.replace("/products");
+  }
 
   const visibleProducts = useMemo(() => {
     const query = search.trim().toLowerCase();
 
     return products
       .filter((product) => {
+        if (activeView === "active") {
+          return product.status === "active";
+        }
+
         if (statusFilter === "all") {
           return product.status !== "archived";
         }
@@ -76,10 +132,13 @@ export default function ProductsPage() {
         const rightTime = right.createdAt?.getTime() ?? 0;
         return sort === "date-desc" ? rightTime - leftTime : leftTime - rightTime;
       });
-  }, [products, search, sort, statusFilter]);
+  }, [activeView, products, search, sort, statusFilter]);
 
   const totalProducts = products.filter((product) => product.status !== "archived").length;
   const activeProducts = products.filter((product) => product.status === "active").length;
+  const productReorders = assignments.filter(
+    (assignment) => assignment.status === "active" && assignment.reorderRequested,
+  ).length;
 
   async function handleCreate(input: ProductInput) {
     if (!user) {
@@ -181,12 +240,71 @@ export default function ProductsPage() {
         </Button>
       </div>
 
-      <section className="grid gap-4 sm:grid-cols-2">
-        <StatCard label="Total Products" value={totalProducts} icon={Package} loading={loading} />
-        <StatCard label="Active Products" value={activeProducts} icon={PackagePlus} loading={loading} />
+      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <StatCard
+          label="Total Products"
+          value={totalProducts}
+          icon={Package}
+          loading={loading}
+          selected={activeView === "all"}
+          onClick={() => {
+            setStatusFilter("all");
+            showCatalog("all");
+          }}
+        />
+        <StatCard
+          label="Active Products"
+          value={activeProducts}
+          icon={PackagePlus}
+          loading={loading}
+          selected={activeView === "active"}
+          onClick={() => {
+            setStatusFilter("active");
+            showCatalog("active");
+          }}
+        />
+        <StatCard
+          label="Product Reordering"
+          value={productReorders}
+          icon={RefreshCw}
+          loading={assignmentsLoading}
+          selected={activeView === "reorder"}
+          onClick={() => showCatalog("reorder")}
+        />
       </section>
 
-      <div className="grid gap-3 lg:grid-cols-[1fr_180px_200px]">
+      {activeView === "reorder" || activeView === "archived" ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h3 className="text-base font-semibold text-foreground">
+              {activeView === "archived" ? "Archived orders" : "Products to reorder"}
+            </h3>
+            {activeView === "archived" ? (
+              <Link href="/products?orders=open" className="text-sm text-accent-secondary hover:text-foreground">
+                Open orders
+              </Link>
+            ) : (
+              <Link
+                href="/products?orders=archived"
+                className="text-sm text-accent-secondary hover:text-foreground"
+              >
+                Archived orders{archivedOrders.length > 0 ? ` (${archivedOrders.length})` : ""}
+              </Link>
+            )}
+          </div>
+          {assignmentsLoading ? (
+            <Spinner label={activeView === "archived" ? "Loading archived orders" : "Loading reorder requests"} />
+          ) : (
+            <ProductReorderList
+              assignments={activeView === "archived" ? archivedOrders : reorderAssignments}
+              clientNames={clientNames}
+              archived={activeView === "archived"}
+            />
+          )}
+        </div>
+      ) : (
+        <>
+          <div className="grid gap-3 lg:grid-cols-[1fr_180px_200px]">
         <Input
           label="Search"
           name="search"
@@ -202,7 +320,9 @@ export default function ProductsPage() {
           name="statusFilter"
           value={statusFilter}
           onChange={(event) => {
-            setStatusFilter(event.target.value as StatusFilter);
+            const nextFilter = event.target.value as StatusFilter;
+            setStatusFilter(nextFilter);
+            showCatalog(nextFilter === "active" ? "active" : "all");
             flashTable();
           }}
         >
@@ -258,6 +378,8 @@ export default function ProductsPage() {
           />
         </TableFlash>
       ) : null}
+        </>
+      )}
 
       <Modal
         open={formOpen}
@@ -323,5 +445,13 @@ export default function ProductsPage() {
         onClose={() => setDeletingProduct(null)}
       />
     </div>
+  );
+}
+
+export default function ProductsPage() {
+  return (
+    <Suspense fallback={<Spinner label="Loading products" />}>
+      <ProductsPageContent />
+    </Suspense>
   );
 }

@@ -109,14 +109,15 @@ export default function TutorialPage() {
         </div>
         <p className="text-sm leading-6 text-muted">
           The Clients page is your directory. You can search by name or email, filter by status, and
-          sort the list. Open a client to view their profile, notes, assigned products, and activity.
+          sort the list. Open a client to view their profile, notes, assigned products, product
+          history, and activity.
         </p>
         <StepList
           steps={[
             "Select Add Client and enter the required first and last name. Email, phone, notes, and status are optional.",
             "Click a client row to open the profile. From there you can edit details, save notes, or assign a product.",
             "Archive a client to remove them from the current directory while keeping their history.",
-            "Restore an archived client from the Archived filter, or delete a client if you need to remove the record permanently.",
+            "Restore an archived client from History on the Clients page, or delete a client if you need to remove the record permanently.",
           ]}
         />
         <TutorialImage src="/tutorial/clients.png" alt="Lattice clients directory with search, filters, and client rows" />
@@ -160,7 +161,7 @@ export default function TutorialPage() {
           steps={[
             "Select Assign Product from the Assignments page or from a client profile.",
             "Choose the client, select a product, then review and customize the saved instructions.",
-            "Open an assignment to edit those details, mark it completed, or discontinue it.",
+            "Open an assignment to edit those details, mark it completed, or move it to Archived Orders.",
             "Filter the assignment list by client, product, status, or start-date range when you need a narrower view.",
           ]}
         />
@@ -184,6 +185,8 @@ export default function TutorialPage() {
             "Search the client list, then select a client to open the conversation.",
             "Enter the message, add a subject if you want one, and select Send message.",
             "Review earlier messages and their status badges in the conversation history.",
+            "Archive a message to hide it from the conversation, then open View archived messages from the conversation menu to review or restore it.",
+            "Delete a message if you need to remove it permanently.",
           ]}
         />
         <TutorialImage src="/tutorial/messages.png" alt="Lattice Message Portal with a client conversation and message form" />

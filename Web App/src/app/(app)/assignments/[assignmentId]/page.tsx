@@ -1,14 +1,16 @@
 "use client";
 
-import { Suspense, use, useEffect, useState } from "react";
+import { Suspense, use, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { AssignmentConfigForm } from "@/components/assignments/AssignmentConfigForm";
 import { AssignmentStatusBadge } from "@/components/assignments/AssignmentStatusBadge";
+import { RefillRequestedBadge } from "@/components/assignments/RefillRequestedBadge";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Select } from "@/components/ui/Select";
 import { Spinner } from "@/components/ui/Spinner";
 import { useToast } from "@/components/ui/ToastProvider";
@@ -17,6 +19,8 @@ import {
   draftFromAssignment,
   extraFieldsForProduct,
   getAssignment,
+  resolveReorderRequest,
+  subscribeToAssignment,
   updateAssignment,
 } from "@/lib/assignments";
 import { getClient } from "@/lib/clients";
@@ -32,6 +36,7 @@ function AssignmentDetailContent({
   params: Promise<{ assignmentId: string }>;
 }) {
   const { assignmentId } = use(params);
+  const router = useRouter();
   const searchParams = useSearchParams();
   const { user } = useAuth();
   const { notify } = useToast();
@@ -41,9 +46,16 @@ function AssignmentDetailContent({
   const [draft, setDraft] = useState<AssignmentDraft | null>(null);
   const [status, setStatus] = useState<AssignmentStatus>("active");
   const [editing, setEditing] = useState(searchParams.get("edit") === "1");
+  const editingRef = useRef(editing);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [resolving, setResolving] = useState(false);
+  const [confirmHandledOpen, setConfirmHandledOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    editingRef.current = editing;
+  }, [editing]);
 
   useEffect(() => {
     if (!user) {
@@ -51,46 +63,73 @@ function AssignmentDetailContent({
     }
 
     let cancelled = false;
+    let relatedLoaded = false;
 
-    getAssignment(user.uid, assignmentId)
-      .then(async (nextAssignment) => {
+    const unsubscribe = subscribeToAssignment(
+      user.uid,
+      assignmentId,
+      (nextAssignment) => {
         if (cancelled) {
           return;
         }
 
         if (!nextAssignment) {
+          setAssignment(null);
           setError("This assignment could not be found.");
-          return;
-        }
-
-        const [nextClient, nextProduct] = await Promise.all([
-          getClient(user.uid, nextAssignment.clientId),
-          getProduct(user.uid, nextAssignment.productId),
-        ]);
-
-        if (cancelled) {
+          setLoading(false);
           return;
         }
 
         setAssignment(nextAssignment);
-        setDraft(draftFromAssignment(nextAssignment));
-        setStatus(nextAssignment.status);
-        setClient(nextClient);
-        setProduct(nextProduct);
-      })
-      .catch((loadError: unknown) => {
+        setError(null);
+        setDraft((current) =>
+          !current || !editingRef.current ? draftFromAssignment(nextAssignment) : current,
+        );
+        setStatus((current) =>
+          !relatedLoaded || !editingRef.current ? nextAssignment.status : current,
+        );
+
+        if (relatedLoaded) {
+          setLoading(false);
+          return;
+        }
+
+        relatedLoaded = true;
+
+        void Promise.all([
+          getClient(user.uid, nextAssignment.clientId),
+          getProduct(user.uid, nextAssignment.productId),
+        ])
+          .then(([nextClient, nextProduct]) => {
+            if (cancelled) {
+              return;
+            }
+
+            setClient(nextClient);
+            setProduct(nextProduct);
+          })
+          .catch((loadError: unknown) => {
+            if (!cancelled) {
+              setError(getFirestoreErrorMessage(loadError));
+            }
+          })
+          .finally(() => {
+            if (!cancelled) {
+              setLoading(false);
+            }
+          });
+      },
+      (loadError) => {
         if (!cancelled) {
           setError(getFirestoreErrorMessage(loadError));
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
           setLoading(false);
         }
-      });
+      },
+    );
 
     return () => {
       cancelled = true;
+      unsubscribe();
     };
   }, [assignmentId, user]);
 
@@ -114,11 +153,39 @@ function AssignmentDetailContent({
         setStatus(refreshed.status);
       }
       setEditing(false);
-      notify("success", "Assignment updated.");
+      notify("success", nextStatus === "discontinued" ? "Order archived." : "Assignment updated.");
     } catch (saveError) {
       setError(getFirestoreErrorMessage(saveError));
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function markRefillHandled() {
+    if (!user || !assignment) {
+      return;
+    }
+
+    setResolving(true);
+    setError(null);
+
+    try {
+      const clientName = client
+        ? getClientFullName(client.firstName, client.lastName)
+        : "an unavailable client";
+      await resolveReorderRequest(
+        user.uid,
+        assignment.id,
+        clientName,
+        assignment.productSnapshot.name,
+      );
+      setConfirmHandledOpen(false);
+      notify("success", "Order archived.");
+      router.push("/products?orders=archived");
+    } catch (resolveError) {
+      setError(getFirestoreErrorMessage(resolveError));
+    } finally {
+      setResolving(false);
     }
   }
 
@@ -167,17 +234,36 @@ function AssignmentDetailContent({
             {editing ? "Cancel edit" : "Edit assignment"}
           </Button>
           {assignment.status === "active" ? (
-            <>
-              <Button variant="secondary" onClick={() => void save("completed")} disabled={saving}>
-                Mark completed
-              </Button>
-              <Button variant="secondary" onClick={() => void save("discontinued")} disabled={saving}>
-                Discontinue
-              </Button>
-            </>
+            <Button variant="secondary" onClick={() => void save("discontinued")} disabled={saving}>
+              Mark completed
+            </Button>
           ) : null}
         </div>
       </div>
+
+      {assignment.reorderRequested ? (
+        <div className="rounded-2xl border border-refill-border bg-refill-bg px-4 py-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-2">
+              <RefillRequestedBadge requestedAt={assignment.reorderRequestedAt} />
+              <p className="text-sm text-foreground">
+                {clientName} requested a refill of {assignment.productSnapshot.name} on{" "}
+                {formatShortDate(assignment.reorderRequestedAt)}.
+              </p>
+            </div>
+            <Button onClick={() => setConfirmHandledOpen(true)} disabled={resolving}>
+              Mark as handled
+            </Button>
+          </div>
+        </div>
+      ) : assignment.reorderRequestedAt ? (
+        <div className="rounded-2xl border border-border bg-card px-4 py-4">
+          <p className="text-sm text-foreground">This order is in the archived orders list.</p>
+          <Link href="/products?orders=archived" className="mt-2 inline-block text-sm text-accent-secondary hover:text-foreground">
+            View archived orders
+          </Link>
+        </div>
+      ) : null}
 
       {error ? <Alert tone="error">{error}</Alert> : null}
       {!client ? (
@@ -198,8 +284,8 @@ function AssignmentDetailContent({
               onChange={(event) => setStatus(event.target.value as AssignmentStatus)}
             >
               <option value="active">Active</option>
-              <option value="completed">Completed</option>
-              <option value="discontinued">Discontinued</option>
+              {status === "completed" ? <option value="completed">Completed</option> : null}
+              <option value="discontinued">Archived Orders</option>
             </Select>
             <Button onClick={() => void save()} disabled={saving}>
               {saving ? "Saving..." : "Save changes"}
@@ -259,7 +345,9 @@ function AssignmentDetailContent({
           <div className="space-y-3">
             {[...assignment.history].reverse().map((event) => (
               <div key={event.id} className="rounded-xl border border-border bg-background px-3 py-3">
-                <p className="text-sm text-foreground capitalize">{event.type.replaceAll("_", " ")}</p>
+                <p className="text-sm text-foreground capitalize">
+                  {event.type === "discontinued" ? "Archived Orders" : event.type.replaceAll("_", " ")}
+                </p>
                 <p className="mt-1 text-xs text-muted">{formatActivityTime(event.createdAt)}</p>
                 {event.previousValue || event.newValue ? (
                   <p className="mt-2 text-sm text-muted">
@@ -271,6 +359,17 @@ function AssignmentDetailContent({
           </div>
         )}
       </Card>
+
+      <ConfirmDialog
+        open={confirmHandledOpen}
+        title="Mark refill as handled"
+        description={`This clears the refill request for ${assignment.productSnapshot.name}. The client can request another refill later.`}
+        confirmLabel="Mark as handled"
+        confirmVariant="primary"
+        busy={resolving}
+        onConfirm={() => void markRefillHandled()}
+        onClose={() => setConfirmHandledOpen(false)}
+      />
     </div>
   );
 }

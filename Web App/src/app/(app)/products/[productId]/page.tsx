@@ -20,6 +20,7 @@ import {
   deleteProduct,
   getProduct,
   restoreProduct,
+  setProductStatus,
   updateProduct,
 } from "@/lib/products";
 import { getFirestoreErrorMessage } from "@/lib/errors";
@@ -122,6 +123,25 @@ export default function ProductProfilePage({
     }
   }
 
+  async function handleStatusToggle() {
+    if (!user || !product || product.status === "archived") {
+      return;
+    }
+
+    const nextStatus = product.status === "active" ? "inactive" : "active";
+    setSaving(true);
+
+    try {
+      await setProductStatus(user.uid, product.id, nextStatus);
+      await reload();
+      notify("success", nextStatus === "active" ? "Product marked active." : "Product marked inactive.");
+    } catch (saveError) {
+      notify("error", getFirestoreErrorMessage(saveError));
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function handleRestore() {
     if (!user || !product) {
       return;
@@ -192,7 +212,20 @@ export default function ProductProfilePage({
           </Link>
           <div className="flex flex-wrap items-center gap-3">
             <h2 className="text-2xl font-semibold text-foreground">{product.name}</h2>
-            <StatusBadge status={product.status} />
+            {product.status === "archived" ? (
+              <StatusBadge status={product.status} />
+            ) : (
+              <button
+                type="button"
+                onClick={() => void handleStatusToggle()}
+                disabled={saving}
+                className="rounded-full disabled:cursor-not-allowed disabled:opacity-60"
+                aria-label={product.status === "active" ? "Mark product inactive" : "Mark product active"}
+                title={product.status === "active" ? "Mark inactive" : "Mark active"}
+              >
+                <StatusBadge status={product.status} />
+              </button>
+            )}
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -201,7 +234,7 @@ export default function ProductProfilePage({
               Edit
             </Button>
           ) : (
-            <Button variant="secondary" onClick={() => void handleRestore()} disabled={saving}>
+            <Button variant="restore" onClick={() => void handleRestore()} disabled={saving}>
               Restore
             </Button>
           )}

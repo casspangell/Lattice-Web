@@ -6,7 +6,9 @@ import type { ConversationMessage } from "@/types";
 
 function countSent(messages: ConversationMessage[]): number {
   return messages.filter(
-    (message) => message.status === "sent" || message.status === "delivered" || message.status === "read",
+    (message) =>
+      !message.archived &&
+      (message.status === "sent" || message.status === "delivered" || message.status === "read"),
   ).length;
 }
 

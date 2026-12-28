@@ -20,6 +20,9 @@
   --lattice-caution: #d7c4b7;
   --lattice-caution-bg: #28221c;
   --lattice-caution-border: #5a4a3d;
+  --lattice-refill: #e0b15a;
+  --lattice-refill-bg: #2b2416;
+  --lattice-refill-border: #6d5428;
   --lattice-shadow: 0 0 0 1px rgba(255, 255, 255, 0.01);
   color-scheme: dark;
 }
@@ -45,6 +48,9 @@
   --lattice-caution: #7a5a45;
   --lattice-caution-bg: #f6efe9;
   --lattice-caution-border: #dccbbd;
+  --lattice-refill: #9a6410;
+  --lattice-refill-bg: #fbf1dc;
+  --lattice-refill-border: #e4c98a;
   --lattice-shadow: 0 1px 2px rgba(28, 24, 38, 0.06);
   color-scheme: light;
 }

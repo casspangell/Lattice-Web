@@ -1,10 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ClipboardList } from "lucide-react";
 import { AssignProductFlow } from "@/components/assignments/AssignProductFlow";
 import { AssignmentStatusBadge } from "@/components/assignments/AssignmentStatusBadge";
+import { RefillRequestedBadge } from "@/components/assignments/RefillRequestedBadge";
 import { StatCard } from "@/components/dashboard/StatCard";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -23,10 +24,12 @@ import { formatShortDate, getClientFullName } from "@/lib/utils";
 import type { AssignmentStatus } from "@/types";
 
 type StatusFilter = "all" | AssignmentStatus;
+type RefillFilter = "all" | "requested";
 
-export default function AssignmentsPage() {
+function AssignmentsPageContent() {
   const { user } = useAuth();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { clients } = useClients(user?.uid);
   const { products } = useProducts(user?.uid);
   const { assignments, loading, error } = useAssignments(user?.uid);
@@ -34,6 +37,9 @@ export default function AssignmentsPage() {
   const [clientFilter, setClientFilter] = useState("all");
   const [productFilter, setProductFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [refillFilter, setRefillFilter] = useState<RefillFilter>(
+    searchParams.get("refill") === "1" ? "requested" : "all",
+  );
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [assignOpen, setAssignOpen] = useState(false);
@@ -77,12 +83,21 @@ export default function AssignmentsPage() {
       const matchesClient = clientFilter === "all" || assignment.clientId === clientFilter;
       const matchesProduct = productFilter === "all" || assignment.productId === productFilter;
       const matchesStatus = statusFilter === "all" || assignment.status === statusFilter;
+      const matchesRefill = refillFilter === "all" || assignment.reorderRequested;
       const assignmentStart = assignment.startDate?.getTime() ?? 0;
       const matchesStart = start === null || assignmentStart >= start;
       const matchesEnd = end === null || assignmentStart <= end;
 
-      return matchesSearch && matchesClient && matchesProduct && matchesStatus && matchesStart && matchesEnd;
-    });
+      return (
+        matchesSearch &&
+        matchesClient &&
+        matchesProduct &&
+        matchesStatus &&
+        matchesRefill &&
+        matchesStart &&
+        matchesEnd
+      );
+    }).sort((left, right) => Number(right.reorderRequested) - Number(left.reorderRequested));
   }, [
     assignments,
     clientFilter,
@@ -90,6 +105,7 @@ export default function AssignmentsPage() {
     dateRangeInvalid,
     endDate,
     productFilter,
+    refillFilter,
     search,
     startDate,
     statusFilter,
@@ -117,7 +133,7 @@ export default function AssignmentsPage() {
         <StatCard label="Active Assignments" value={activeAssignments} icon={ClipboardList} loading={loading} />
         <StatCard label="Completed Assignments" value={completedAssignments} icon={ClipboardList} loading={loading} />
         <StatCard
-          label="Discontinued Assignments"
+          label="Archived Orders"
           value={discontinuedAssignments}
           icon={ClipboardList}
           loading={loading}
@@ -179,7 +195,19 @@ export default function AssignmentsPage() {
           <option value="all">All statuses</option>
           <option value="active">Active</option>
           <option value="completed">Completed</option>
-          <option value="discontinued">Discontinued</option>
+          <option value="discontinued">Archived Orders</option>
+        </Select>
+        <Select
+          label="Refill"
+          name="refillFilter"
+          value={refillFilter}
+          onChange={(event) => {
+            setRefillFilter(event.target.value as RefillFilter);
+            flashTable();
+          }}
+        >
+          <option value="all">All assignments</option>
+          <option value="requested">Refill requested</option>
         </Select>
         <Input
           label="Start date from"
@@ -214,7 +242,7 @@ export default function AssignmentsPage() {
           description={
             assignments.length === 0
               ? "Assign a catalog product to a client to start tracking dosage and status."
-              : "Try a different search, client, product, status, or date range."
+              : "Try a different search, client, product, status, refill, or date range."
           }
         />
       ) : null}
@@ -244,7 +272,14 @@ export default function AssignmentsPage() {
                     <td className="px-4 py-3 text-foreground">
                       {clientNames[assignment.clientId] ?? "Unavailable client"}
                     </td>
-                    <td className="px-4 py-3 text-muted">{assignment.productSnapshot.name}</td>
+                    <td className="px-4 py-3 text-muted">
+                      <div className="flex flex-col items-start gap-2">
+                        <span>{assignment.productSnapshot.name}</span>
+                        {assignment.reorderRequested ? (
+                          <RefillRequestedBadge requestedAt={assignment.reorderRequestedAt} />
+                        ) : null}
+                      </div>
+                    </td>
                     <td className="px-4 py-3 text-muted">
                       {[assignment.dosage, assignment.dosageUnit].filter(Boolean).join(" ") || "—"}
                     </td>
@@ -277,6 +312,11 @@ export default function AssignmentsPage() {
                   </div>
                   <AssignmentStatusBadge status={assignment.status} />
                 </div>
+                {assignment.reorderRequested ? (
+                  <div className="mt-3">
+                    <RefillRequestedBadge requestedAt={assignment.reorderRequestedAt} />
+                  </div>
+                ) : null}
               </button>
             ))}
           </div>
@@ -294,5 +334,13 @@ export default function AssignmentsPage() {
         />
       ) : null}
     </div>
+  );
+}
+
+export default function AssignmentsPage() {
+  return (
+    <Suspense fallback={<Spinner label="Loading assignments" />}>
+      <AssignmentsPageContent />
+    </Suspense>
   );
 }

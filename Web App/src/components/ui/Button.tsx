@@ -1,7 +1,7 @@
 import type { ButtonHTMLAttributes } from "react";
 import { cn } from "@/lib/utils";
 
-type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
+type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "restore" | "archive";
 type ButtonSize = "sm" | "md" | "lg";
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
@@ -16,6 +16,10 @@ const variantClasses: Record<ButtonVariant, string> = {
     "border border-border bg-card text-foreground hover:border-accent/60 hover:bg-hover",
   ghost: "text-muted hover:bg-card hover:text-foreground",
   danger: "border border-border bg-transparent text-danger hover:bg-danger-bg",
+  restore:
+    "bg-[#f08a24] text-white hover:bg-[#d9771c] disabled:hover:bg-[#f08a24] disabled:hover:text-white",
+  archive:
+    "bg-[#f08a24]/50 text-white hover:bg-[#d9771c]/50 disabled:hover:bg-[#f08a24]/50 disabled:hover:text-white",
 };
 
 const sizeClasses: Record<ButtonSize, string> = {

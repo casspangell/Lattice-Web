@@ -57,6 +57,9 @@ users/{uid}
   products/{productId}
   assignments/{assignmentId}
   activity/{activityId}
+  conversations/{clientId}
+    messages/{messageId}
+  clientInvites/{inviteId}
 
 coaches/{uid}
   uid, firstName, lastName, email, createdAt, updatedAt
@@ -64,7 +67,16 @@ coaches/{uid}
 
 products/{productId}
   productId, coachId, name, description, category, status, selectedFields, createdAt, updatedAt
+
+clientLinks/{clientUid}
+  ownerUid, clientId, conversationId, createdAt, updatedAt
+  devices/{deviceId}
+
+clients/{clientUid}
+  uid, email, createdAt, updatedAt
 ```
+
+Client document IDs are Firestore auto-IDs. They are not Firebase Auth UIDs. A conversation uses the coach's client document ID. `clientUid` is written only after the iOS account is linked by invite or by matching the email on the coach's client record.
 
 Dashboard statistics read live counts from those collections. Empty collections display as zero.
 
@@ -72,6 +84,9 @@ Dashboard statistics read live counts from those collections. Empty collections 
 
 - Dashboard routes require a signed-in, email-verified user.
 - Firestore rules allow a user to read and write only `users/{theirUid}`, `coaches/{theirUid}`, those subcollections, and `products` records they own.
+- A signed-in iOS client can read the conversation and sent messages for the coach client record that matches their linked UID or login email.
+- Message content is stored in Firestore. Push notifications carry identifiers only.
+- Assigning a product sends a push notification to the client's registered iOS device. The notification body is generic and does not include product details.
 - Firebase Admin credentials are not used in this frontend app.
 
 ## Scripts

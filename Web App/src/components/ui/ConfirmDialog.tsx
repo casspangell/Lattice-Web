@@ -12,6 +12,7 @@ type ConfirmDialogProps = {
   requireAcknowledgement?: boolean;
   acknowledgementLabel?: string;
   busy?: boolean;
+  confirmVariant?: "primary" | "danger";
   onConfirm: () => void;
   onClose: () => void;
 };
@@ -24,6 +25,7 @@ export function ConfirmDialog({
   requireAcknowledgement = false,
   acknowledgementLabel = "I understand this cannot be undone.",
   busy = false,
+  confirmVariant = "danger",
   onConfirm,
   onClose,
 }: ConfirmDialogProps) {
@@ -61,7 +63,7 @@ export function ConfirmDialog({
           Cancel
         </Button>
         <Button
-          variant="danger"
+          variant={confirmVariant}
           disabled={busy || (requireAcknowledgement && !acknowledged)}
           onClick={onConfirm}
         >

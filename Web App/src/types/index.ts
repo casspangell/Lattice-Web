@@ -95,13 +95,22 @@ export type Assignment = {
   status: AssignmentStatus;
   productSnapshot: ProductSnapshot;
   history: AssignmentHistoryEvent[];
+  reorderRequested: boolean;
+  reorderRequestedAt: Date | null;
   createdAt: Date | null;
   updatedAt: Date | null;
 };
 
 export type AssignmentDraft = Omit<
   Assignment,
-  "id" | "status" | "history" | "createdAt" | "updatedAt" | "productSnapshot"
+  | "id"
+  | "status"
+  | "history"
+  | "reorderRequested"
+  | "reorderRequestedAt"
+  | "createdAt"
+  | "updatedAt"
+  | "productSnapshot"
 > & {
   productSnapshot: ProductSnapshot;
 };
@@ -177,7 +186,8 @@ export type ActivityType =
   | "product_assigned"
   | "assignment_updated"
   | "assignment_completed"
-  | "assignment_discontinued";
+  | "assignment_discontinued"
+  | "refill_handled";
 
 export type ActivityItem = {
   id: string;
@@ -221,6 +231,7 @@ export type ConversationMessage = {
   subject: string;
   body: string;
   status: MessageStatus;
+  archived: boolean;
   createdAt: Date | null;
   sentAt: Date | null;
   readAt: Date | null;

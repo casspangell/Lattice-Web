@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { UserPlus, Users } from "lucide-react";
+import { History, UserPlus, Users } from "lucide-react";
 import { ClientDirectory } from "@/components/clients/ClientDirectory";
 import { ClientForm } from "@/components/clients/ClientForm";
 import { StatCard } from "@/components/dashboard/StatCard";
@@ -46,9 +46,9 @@ export default function ClientsPage() {
   const [archivingClient, setArchivingClient] = useState<Client | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const visibleClients = useMemo(() => {
-    const query = search.trim().toLowerCase();
+  const query = search.trim().toLowerCase();
 
+  const visibleClients = useMemo(() => {
     return clients
       .filter((client) => {
         if (statusFilter === "all") {
@@ -79,7 +79,23 @@ export default function ClientsPage() {
         const rightTime = right.createdAt?.getTime() ?? 0;
         return sort === "date-desc" ? rightTime - leftTime : leftTime - rightTime;
       });
-  }, [clients, search, sort, statusFilter]);
+  }, [clients, query, sort, statusFilter]);
+
+  const pastClients = useMemo(() => {
+    return clients
+      .filter((client) => client.status === "archived")
+      .filter((client) => {
+        if (!query) {
+          return true;
+        }
+
+        return [client.firstName, client.lastName, client.email]
+          .join(" ")
+          .toLowerCase()
+          .includes(query);
+      })
+      .sort((left, right) => (right.updatedAt?.getTime() ?? 0) - (left.updatedAt?.getTime() ?? 0));
+  }, [clients, query]);
 
   const totalClients = clients.filter((client) => client.status !== "archived").length;
   const activeClients = clients.filter((client) => client.status === "active").length;
@@ -260,6 +276,31 @@ export default function ClientsPage() {
             onDelete={setDeletingClient}
           />
         </TableFlash>
+      ) : null}
+
+      {!loading && statusFilter !== "archived" ? (
+        <div>
+          <h3 className="mb-3 text-base font-semibold text-foreground">History</h3>
+          {pastClients.length === 0 ? (
+            <EmptyState
+              icon={History}
+              title={query ? "No matching past clients" : "No past clients yet"}
+              description={
+                query
+                  ? "Try a different search term to find an archived client."
+                  : "Archived clients will appear here. Their profiles and product history are kept."
+              }
+            />
+          ) : (
+            <ClientDirectory
+              clients={pastClients}
+              onEdit={setEditingClient}
+              onArchive={setArchivingClient}
+              onRestore={handleRestore}
+              onDelete={setDeletingClient}
+            />
+          )}
+        </div>
       ) : null}
 
       <Modal

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Package } from "lucide-react";
 import { AssignmentStatusBadge } from "@/components/assignments/AssignmentStatusBadge";
+import { RefillRequestedBadge } from "@/components/assignments/RefillRequestedBadge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -12,10 +13,9 @@ import type { Assignment } from "@/types";
 type AssignedProductsProps = {
   assignments: Assignment[];
   onComplete: (assignment: Assignment) => void;
-  onDiscontinue: (assignment: Assignment) => void;
 };
 
-export function AssignedProducts({ assignments, onComplete, onDiscontinue }: AssignedProductsProps) {
+export function AssignedProducts({ assignments, onComplete }: AssignedProductsProps) {
   if (assignments.length === 0) {
     return (
       <EmptyState
@@ -26,9 +26,13 @@ export function AssignedProducts({ assignments, onComplete, onDiscontinue }: Ass
     );
   }
 
+  const orderedAssignments = [...assignments].sort(
+    (left, right) => Number(right.reorderRequested) - Number(left.reorderRequested),
+  );
+
   return (
     <div className="grid gap-3">
-      {assignments.map((assignment) => (
+      {orderedAssignments.map((assignment) => (
         <Card key={assignment.id} className="space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
@@ -36,6 +40,11 @@ export function AssignedProducts({ assignments, onComplete, onDiscontinue }: Ass
               <p className="mt-1 text-sm text-muted">
                 {assignment.productSnapshot.brand || "No brand"} · {assignment.productSnapshot.category || "No category"}
               </p>
+              {assignment.reorderRequested ? (
+                <div className="mt-2">
+                  <RefillRequestedBadge requestedAt={assignment.reorderRequestedAt} />
+                </div>
+              ) : null}
             </div>
             <AssignmentStatusBadge status={assignment.status} />
           </div>
@@ -75,14 +84,9 @@ export function AssignedProducts({ assignments, onComplete, onDiscontinue }: Ass
               </Button>
             </Link>
             {assignment.status === "active" ? (
-              <>
-                <Button variant="secondary" size="sm" onClick={() => onComplete(assignment)}>
-                  Mark completed
-                </Button>
-                <Button variant="secondary" size="sm" onClick={() => onDiscontinue(assignment)}>
-                  Discontinue
-                </Button>
-              </>
+              <Button variant="secondary" size="sm" onClick={() => onComplete(assignment)}>
+                Mark completed
+              </Button>
             ) : null}
           </div>
         </Card>

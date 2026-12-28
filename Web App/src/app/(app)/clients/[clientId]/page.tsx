@@ -7,6 +7,7 @@ import { ArrowLeft } from "lucide-react";
 import { AssignProductFlow } from "@/components/assignments/AssignProductFlow";
 import { AssignedProducts } from "@/components/clients/AssignedProducts";
 import { ClientActivityList } from "@/components/clients/ClientActivityList";
+import { ClientProductHistory } from "@/components/clients/ClientProductHistory";
 import { ClientForm } from "@/components/clients/ClientForm";
 import { StatusBadge } from "@/components/clients/StatusBadge";
 import { Alert } from "@/components/ui/Alert";
@@ -57,6 +58,7 @@ export default function ClientProfilePage({
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [assignOpen, setAssignOpen] = useState(false);
+  const [historyBusy, setHistoryBusy] = useState(false);
 
   useEffect(() => {
     if (!user) {
@@ -225,9 +227,29 @@ export default function ClientProfilePage({
     try {
       await updateAssignment(user.uid, assignment.id, draftFromAssignment(assignment), status, fullName);
       await reload();
-      notify("success", status === "completed" ? "Assignment completed." : "Assignment discontinued.");
+      notify("success", "Order archived.");
     } catch (saveError) {
       notify("error", getFirestoreErrorMessage(saveError));
+    }
+  }
+
+  async function makeHistoryAssignmentActive(assignment: Assignment) {
+    if (!user) {
+      return false;
+    }
+
+    setHistoryBusy(true);
+
+    try {
+      await updateAssignment(user.uid, assignment.id, draftFromAssignment(assignment), "active", fullName);
+      await reload();
+      notify("success", `${assignment.productSnapshot.name} is active again.`);
+      return true;
+    } catch (saveError) {
+      notify("error", getFirestoreErrorMessage(saveError));
+      return false;
+    } finally {
+      setHistoryBusy(false);
     }
   }
 
@@ -248,13 +270,15 @@ export default function ClientProfilePage({
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button onClick={() => setAssignOpen(true)}>Assign Product</Button>
+          {client.status !== "archived" ? (
+            <Button onClick={() => setAssignOpen(true)}>Assign Product</Button>
+          ) : null}
           {client.status !== "archived" ? (
             <Button variant="secondary" onClick={() => setEditOpen(true)}>
               Edit
             </Button>
           ) : (
-            <Button variant="secondary" onClick={() => void handleRestore()} disabled={saving}>
+            <Button variant="restore" onClick={() => void handleRestore()} disabled={saving}>
               Restore
             </Button>
           )}
@@ -317,14 +341,24 @@ export default function ClientProfilePage({
       <div>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <h3 className="text-base font-semibold text-foreground">Assigned products</h3>
-          <Button variant="secondary" onClick={() => setAssignOpen(true)}>
-            Assign Product
-          </Button>
+          {client.status !== "archived" ? (
+            <Button variant="secondary" onClick={() => setAssignOpen(true)}>
+              Assign Product
+            </Button>
+          ) : null}
         </div>
         <AssignedProducts
           assignments={clientAssignments}
-          onComplete={(assignment) => void updateAssignmentStatus(assignment, "completed")}
-          onDiscontinue={(assignment) => void updateAssignmentStatus(assignment, "discontinued")}
+          onComplete={(assignment) => void updateAssignmentStatus(assignment, "discontinued")}
+        />
+      </div>
+
+      <div>
+        <h3 className="mb-3 text-base font-semibold text-foreground">History</h3>
+        <ClientProductHistory
+          assignments={clientAssignments}
+          onMakeActive={makeHistoryAssignmentActive}
+          busy={historyBusy}
         />
       </div>
 
@@ -346,7 +380,7 @@ export default function ClientProfilePage({
         />
       </Modal>
 
-      {user ? (
+      {user && client.status !== "archived" ? (
         <AssignProductFlow
           open={assignOpen}
           uid={user.uid}

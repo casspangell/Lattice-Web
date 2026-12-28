@@ -24,6 +24,9 @@
   --color-caution: var(--lattice-caution);
   --color-caution-bg: var(--lattice-caution-bg);
   --color-caution-border: var(--lattice-caution-border);
+  --color-refill: var(--lattice-refill);
+  --color-refill-bg: var(--lattice-refill-bg);
+  --color-refill-border: var(--lattice-refill-border);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }

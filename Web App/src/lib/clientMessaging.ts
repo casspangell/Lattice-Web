@@ -17,6 +17,12 @@ import type { ClientLink, Conversation, ConversationMessage, MessageStatus } fro
 
 const CLIENT_VISIBLE_STATUSES: MessageStatus[] = ["sent", "delivered", "read", "failed"];
 
+export type ClientConversationAccess = {
+  ownerUid: string;
+  clientId: string;
+  conversationId: string;
+};
+
 function toDate(value: unknown): Date | null {
   if (value && typeof value === "object" && "toDate" in value) {
     return (value as { toDate: () => Date }).toDate();
@@ -67,6 +73,7 @@ function mapMessage(id: string, data: Record<string, unknown>): ConversationMess
       data.status === "failed"
         ? data.status
         : "sent",
+    archived: data.archived === true,
     createdAt: toDate(data.createdAt),
     sentAt: toDate(data.sentAt),
     readAt: toDate(data.readAt),
@@ -75,27 +82,55 @@ function mapMessage(id: string, data: Record<string, unknown>): ConversationMess
   };
 }
 
+function accessFromLink(link: ClientLink): ClientConversationAccess {
+  return {
+    ownerUid: link.ownerUid,
+    clientId: link.clientId,
+    conversationId: link.conversationId || link.clientId,
+  };
+}
+
 export async function getClientLink(clientUid: string): Promise<ClientLink | null> {
   const snapshot = await getDoc(doc(getDb(), "clientLinks", clientUid));
   return snapshot.exists() ? mapLink(snapshot.id, snapshot.data()) : null;
 }
 
-export async function listLinkedConversations(clientUid: string): Promise<Conversation[]> {
+export async function resolveClientConversationAccess(
+  clientUid: string,
+  fallback?: Partial<ClientConversationAccess>,
+): Promise<ClientConversationAccess> {
   const link = await getClientLink(clientUid);
 
-  if (!link?.ownerUid) {
-    return [];
+  if (link?.ownerUid && link.clientId) {
+    return accessFromLink(link);
   }
 
-  const snapshot = await getDocs(
-    query(
-      collection(getDb(), "users", link.ownerUid, "conversations"),
-      where("clientUid", "==", clientUid),
-      orderBy("updatedAt", "desc"),
-    ),
+  if (fallback?.ownerUid && fallback.clientId) {
+    return {
+      ownerUid: fallback.ownerUid,
+      clientId: fallback.clientId,
+      conversationId: fallback.conversationId || fallback.clientId,
+    };
+  }
+
+  throw new Error("This client account is not linked.");
+}
+
+export async function getClientConversation(
+  clientUid: string,
+  fallback?: Partial<ClientConversationAccess>,
+): Promise<Conversation | null> {
+  const access = await resolveClientConversationAccess(clientUid, fallback);
+  const snapshot = await getDoc(
+    doc(getDb(), "users", access.ownerUid, "conversations", access.conversationId),
   );
 
-  return snapshot.docs.map((conversationSnapshot) => mapConversation(conversationSnapshot.id, conversationSnapshot.data()));
+  return snapshot.exists() ? mapConversation(snapshot.id, snapshot.data()) : null;
+}
+
+export async function listLinkedConversations(clientUid: string): Promise<Conversation[]> {
+  const conversation = await getClientConversation(clientUid);
+  return conversation ? [conversation] : [];
 }
 
 export function subscribeToLinkedConversations(
@@ -116,18 +151,14 @@ export function subscribeToLinkedConversations(
         return;
       }
 
-      const link = mapLink(snapshot.id, snapshot.data());
+      const access = accessFromLink(mapLink(snapshot.id, snapshot.data()));
       conversationUnsubscribe = onSnapshot(
-        query(
-          collection(getDb(), "users", link.ownerUid, "conversations"),
-          where("clientUid", "==", clientUid),
-          orderBy("updatedAt", "desc"),
-        ),
+        doc(getDb(), "users", access.ownerUid, "conversations", access.conversationId),
         (conversationSnapshot) => {
           onChange(
-            conversationSnapshot.docs.map((conversationDoc) =>
-              mapConversation(conversationDoc.id, conversationDoc.data()),
-            ),
+            conversationSnapshot.exists()
+              ? [mapConversation(conversationSnapshot.id, conversationSnapshot.data())]
+              : [],
           );
         },
         onError,
@@ -145,16 +176,13 @@ export function subscribeToLinkedConversations(
 export async function listLinkedMessages(
   clientUid: string,
   conversationId: string,
+  fallback?: Partial<ClientConversationAccess>,
 ): Promise<ConversationMessage[]> {
-  const link = await getClientLink(clientUid);
-
-  if (!link?.ownerUid) {
-    throw new Error("This client account is not linked.");
-  }
+  const access = await resolveClientConversationAccess(clientUid, fallback);
 
   const snapshot = await getDocs(
     query(
-      collection(getDb(), "users", link.ownerUid, "conversations", conversationId, "messages"),
+      collection(getDb(), "users", access.ownerUid, "conversations", conversationId, "messages"),
       where("status", "in", CLIENT_VISIBLE_STATUSES),
       orderBy("createdAt", "asc"),
     ),
@@ -167,18 +195,14 @@ export async function markMessageReadByClient(
   clientUid: string,
   conversationId: string,
   messageId: string,
+  fallback?: Partial<ClientConversationAccess>,
 ): Promise<void> {
-  const link = await getClientLink(clientUid);
-
-  if (!link?.ownerUid) {
-    throw new Error("This client account is not linked.");
-  }
-
-  const conversationRef = doc(getDb(), "users", link.ownerUid, "conversations", conversationId);
-  const messageRef = doc(getDb(), "users", link.ownerUid, "conversations", conversationId, "messages", messageId);
+  const access = await resolveClientConversationAccess(clientUid, fallback);
+  const conversationRef = doc(getDb(), "users", access.ownerUid, "conversations", conversationId);
+  const messageRef = doc(getDb(), "users", access.ownerUid, "conversations", conversationId, "messages", messageId);
   const [conversationSnapshot, messageSnapshot] = await Promise.all([getDoc(conversationRef), getDoc(messageRef)]);
 
-  if (!conversationSnapshot.exists() || conversationSnapshot.data().clientUid !== clientUid) {
+  if (!conversationSnapshot.exists() || conversationSnapshot.data().clientId !== access.clientId) {
     throw new Error("This conversation is not available.");
   }
 

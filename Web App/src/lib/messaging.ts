@@ -92,6 +92,7 @@ function mapMessage(id: string, data: Record<string, unknown>): ConversationMess
     subject: typeof data.subject === "string" ? data.subject : "",
     body: typeof data.body === "string" ? data.body : "",
     status: isMessageStatus(data.status) ? data.status : "draft",
+    archived: data.archived === true,
     createdAt: toDate(data.createdAt),
     sentAt: toDate(data.sentAt),
     readAt: toDate(data.readAt),
@@ -247,6 +248,7 @@ export async function sendOwnerMessage(
       subject,
       body,
       status,
+      archived: false,
       createdAt: now,
       sentAt: status === "sent" ? now : null,
       readAt: null,
@@ -276,6 +278,140 @@ export async function sendOwnerMessage(
   }
 
   return mapMessage(created.id, created.data());
+}
+
+function isUnreadOwnerMessage(message: ConversationMessage): boolean {
+  return (
+    message.senderType === "client" &&
+    message.status !== "read" &&
+    CLIENT_VISIBLE_STATUSES.includes(message.status)
+  );
+}
+
+function isUnreadClientMessage(message: ConversationMessage): boolean {
+  return (
+    message.senderType === "owner" &&
+    message.status !== "read" &&
+    CLIENT_VISIBLE_STATUSES.includes(message.status)
+  );
+}
+
+function conversationPreview(messages: ConversationMessage[]): {
+  lastMessage: string;
+  lastMessageAt: Date | null;
+} {
+  const latest = [...messages]
+    .reverse()
+    .find((message) => !message.archived && CLIENT_VISIBLE_STATUSES.includes(message.status));
+
+  if (!latest) {
+    return { lastMessage: "", lastMessageAt: null };
+  }
+
+  return {
+    lastMessage: previewText(latest.subject, latest.body),
+    lastMessageAt: latest.sentAt ?? latest.createdAt,
+  };
+}
+
+export async function setMessageArchived(
+  uid: string,
+  conversationId: string,
+  messageId: string,
+  archived: boolean,
+): Promise<void> {
+  const messages = await listMessages(uid, conversationId);
+  const target = messages.find((message) => message.id === messageId);
+
+  if (!target) {
+    throw new Error("This message could not be found.");
+  }
+
+  if (target.archived === archived) {
+    return;
+  }
+
+  const nextMessages = messages.map((message) =>
+    message.id === messageId ? { ...message, archived } : message,
+  );
+  const preview = conversationPreview(nextMessages);
+
+  await runTransaction(getDb(), async (transaction) => {
+    const conversationSnapshot = await transaction.get(conversationDoc(uid, conversationId));
+    const messageSnapshot = await transaction.get(doc(messagesCollection(uid, conversationId), messageId));
+
+    if (!conversationSnapshot.exists()) {
+      throw new Error("This conversation could not be found.");
+    }
+
+    if (!messageSnapshot.exists()) {
+      throw new Error("This message could not be found.");
+    }
+
+    transaction.update(doc(messagesCollection(uid, conversationId), messageId), {
+      archived,
+      updatedAt: serverTimestamp(),
+    });
+
+    const currentUnread =
+      typeof conversationSnapshot.data().unreadCountForOwner === "number"
+        ? conversationSnapshot.data().unreadCountForOwner
+        : 0;
+    const unreadDelta = isUnreadOwnerMessage(target) ? (archived ? -1 : 1) : 0;
+
+    transaction.update(conversationDoc(uid, conversationId), {
+      lastMessage: preview.lastMessage,
+      lastMessageAt: preview.lastMessageAt ? Timestamp.fromDate(preview.lastMessageAt) : null,
+      unreadCountForOwner: Math.max(currentUnread + unreadDelta, 0),
+      updatedAt: serverTimestamp(),
+    });
+  });
+}
+
+export async function deleteMessage(uid: string, conversationId: string, messageId: string): Promise<void> {
+  const messages = await listMessages(uid, conversationId);
+  const target = messages.find((message) => message.id === messageId);
+
+  if (!target) {
+    throw new Error("This message could not be found.");
+  }
+
+  const nextMessages = messages.filter((message) => message.id !== messageId);
+  const preview = conversationPreview(nextMessages);
+
+  await runTransaction(getDb(), async (transaction) => {
+    const conversationSnapshot = await transaction.get(conversationDoc(uid, conversationId));
+    const messageSnapshot = await transaction.get(doc(messagesCollection(uid, conversationId), messageId));
+
+    if (!conversationSnapshot.exists()) {
+      throw new Error("This conversation could not be found.");
+    }
+
+    if (!messageSnapshot.exists()) {
+      throw new Error("This message could not be found.");
+    }
+
+    transaction.delete(doc(messagesCollection(uid, conversationId), messageId));
+
+    const currentOwnerUnread =
+      typeof conversationSnapshot.data().unreadCountForOwner === "number"
+        ? conversationSnapshot.data().unreadCountForOwner
+        : 0;
+    const currentClientUnread =
+      typeof conversationSnapshot.data().unreadCountForClient === "number"
+        ? conversationSnapshot.data().unreadCountForClient
+        : 0;
+    const ownerUnreadDelta = isUnreadOwnerMessage(target) && !target.archived ? -1 : 0;
+    const clientUnreadDelta = isUnreadClientMessage(target) ? -1 : 0;
+
+    transaction.update(conversationDoc(uid, conversationId), {
+      lastMessage: preview.lastMessage,
+      lastMessageAt: preview.lastMessageAt ? Timestamp.fromDate(preview.lastMessageAt) : null,
+      unreadCountForOwner: Math.max(currentOwnerUnread + ownerUnreadDelta, 0),
+      unreadCountForClient: Math.max(currentClientUnread + clientUnreadDelta, 0),
+      updatedAt: serverTimestamp(),
+    });
+  });
 }
 
 export async function markConversationReadByOwner(uid: string, conversationId: string): Promise<void> {

@@ -7,6 +7,7 @@ import {
   runTransaction,
   serverTimestamp,
   Timestamp,
+  updateDoc,
   type Unsubscribe,
 } from "firebase/firestore";
 import { getDb } from "@/lib/firebase";
@@ -220,6 +221,8 @@ export function mapAssignment(id: string, data: Record<string, unknown>): Assign
     status: isAssignmentStatus(data.status) ? data.status : "active",
     productSnapshot: mapSnapshot(data.productSnapshot),
     history: mapHistory(data.history),
+    reorderRequested: data.reorderRequested === true,
+    reorderRequestedAt: toDate(data.reorderRequestedAt),
     createdAt: toDate(data.createdAt),
     updatedAt: toDate(data.updatedAt),
   };
@@ -335,6 +338,21 @@ export async function getAssignment(uid: string, assignmentId: string): Promise<
   }
 
   return mapAssignment(snapshot.id, snapshot.data());
+}
+
+export function subscribeToAssignment(
+  uid: string,
+  assignmentId: string,
+  onChange: (assignment: Assignment | null) => void,
+  onError: (error: unknown) => void,
+): Unsubscribe {
+  return onSnapshot(
+    assignmentDoc(uid, assignmentId),
+    (snapshot) => {
+      onChange(snapshot.exists() ? mapAssignment(snapshot.id, snapshot.data()) : null);
+    },
+    onError,
+  );
 }
 
 function historyEvent(
@@ -518,10 +536,39 @@ export async function updateAssignment(
   await logActivity(uid, {
     type: activityType,
     message: `${draft.productSnapshot.name} assignment for ${clientName} was ${
-      status === "completed" ? "completed" : status === "discontinued" ? "discontinued" : "updated"
+      status === "completed" ? "completed" : status === "discontinued" ? "archived" : "updated"
     }`,
     clientId: draft.clientId,
     productId: draft.productId,
+    assignmentId,
+  });
+}
+
+export async function resolveReorderRequest(
+  uid: string,
+  assignmentId: string,
+  clientName: string,
+  productName: string,
+): Promise<void> {
+  const ref = assignmentDoc(uid, assignmentId);
+  const snapshot = await getDoc(ref);
+
+  if (!snapshot.exists()) {
+    throw new Error("This assignment could not be found.");
+  }
+
+  const assignment = mapAssignment(snapshot.id, snapshot.data());
+
+  await updateDoc(ref, {
+    reorderRequested: false,
+    updatedAt: serverTimestamp(),
+  });
+
+  await logActivity(uid, {
+    type: "refill_handled",
+    message: `Refill handled for ${productName} (${clientName})`,
+    clientId: assignment.clientId,
+    productId: assignment.productId,
     assignmentId,
   });
 }

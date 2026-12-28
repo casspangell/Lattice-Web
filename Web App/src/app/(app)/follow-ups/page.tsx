@@ -1,12 +1,14 @@
 "use client";
 
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { MessageSquare, Send } from "lucide-react";
+import { Archive, MessageSquare, RotateCcw, Send, Trash2 } from "lucide-react";
+import { ConversationActionsMenu } from "@/components/messages/ConversationActionsMenu";
 import { MessageStatusBadge } from "@/components/messages/MessageStatusBadge";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
 import { Spinner } from "@/components/ui/Spinner";
@@ -18,8 +20,9 @@ import { useConversationSentCounts } from "@/hooks/useConversationSentCounts";
 import { useConversations } from "@/hooks/useConversations";
 import { useMessages } from "@/hooks/useMessages";
 import { getFirestoreErrorMessage } from "@/lib/errors";
-import { sendOwnerMessage } from "@/lib/messaging";
+import { deleteMessage, markConversationReadByOwner, sendOwnerMessage, setMessageArchived } from "@/lib/messaging";
 import { cn, formatActivityTime, getClientFullName } from "@/lib/utils";
+import type { ConversationMessage } from "@/types";
 
 export default function MessagePortalPage() {
   const { user } = useAuth();
@@ -32,6 +35,10 @@ export default function MessagePortalPage() {
   const [body, setBody] = useState("");
   const [sending, setSending] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [viewingArchived, setViewingArchived] = useState(false);
+  const [archivingMessageId, setArchivingMessageId] = useState<string | null>(null);
+  const [deletingMessage, setDeletingMessage] = useState<ConversationMessage | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const conversationByClientId = useMemo(() => {
     return Object.fromEntries(conversations.map((conversation) => [conversation.clientId, conversation]));
@@ -54,6 +61,13 @@ export default function MessagePortalPage() {
       .sort((left, right) => {
         const leftConversation = conversationByClientId[left.id];
         const rightConversation = conversationByClientId[right.id];
+        const leftUnread = leftConversation?.unreadCountForOwner ?? 0;
+        const rightUnread = rightConversation?.unreadCountForOwner ?? 0;
+
+        if (leftUnread > 0 !== rightUnread > 0) {
+          return leftUnread > 0 ? -1 : 1;
+        }
+
         const leftTime = leftConversation?.updatedAt?.getTime() ?? 0;
         const rightTime = rightConversation?.updatedAt?.getTime() ?? 0;
 
@@ -73,6 +87,11 @@ export default function MessagePortalPage() {
     user?.uid,
     selectedConversation?.id ?? null,
   );
+  const visibleMessages = useMemo(
+    () => messages.filter((message) => message.archived === viewingArchived),
+    [messages, viewingArchived],
+  );
+  const archivedCount = useMemo(() => messages.filter((message) => message.archived).length, [messages]);
 
   const loading = clientsLoading || conversationsLoading;
   const error = clientsError || conversationsError;
@@ -81,6 +100,16 @@ export default function MessagePortalPage() {
   );
   const searchError =
     search.trim() && visibleClients.length === 0 ? "No matching clients." : undefined;
+
+  useEffect(() => {
+    if (!user || !selectedConversation || selectedConversation.unreadCountForOwner === 0) {
+      return;
+    }
+
+    void markConversationReadByOwner(user.uid, selectedConversation.id).catch(() => {
+      // The conversation can still be read if the unread count cannot be cleared yet.
+    });
+  }, [selectedConversation, user]);
 
   async function handleSend(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -113,6 +142,41 @@ export default function MessagePortalPage() {
       notify("error", message);
     } finally {
       setSending(false);
+    }
+  }
+
+  async function handleArchiveMessage(messageId: string, archived: boolean) {
+    if (!user || !selectedConversation) {
+      return;
+    }
+
+    setArchivingMessageId(messageId);
+
+    try {
+      await setMessageArchived(user.uid, selectedConversation.id, messageId, archived);
+      notify("success", archived ? "Message archived." : "Message restored.");
+    } catch (archiveError) {
+      notify("error", getFirestoreErrorMessage(archiveError));
+    } finally {
+      setArchivingMessageId(null);
+    }
+  }
+
+  async function handleDeleteMessage() {
+    if (!user || !selectedConversation || !deletingMessage) {
+      return;
+    }
+
+    setDeleting(true);
+
+    try {
+      await deleteMessage(user.uid, selectedConversation.id, deletingMessage.id);
+      setDeletingMessage(null);
+      notify("success", "Message deleted.");
+    } catch (deleteError) {
+      notify("error", getFirestoreErrorMessage(deleteError));
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -159,6 +223,7 @@ export default function MessagePortalPage() {
                 const conversation = conversationByClientId[client.id];
                 const selected = client.id === selectedClientId;
                 const sentCount = conversation ? sentCountsByConversationId[conversation.id] ?? 0 : 0;
+                const unreadCount = conversation?.unreadCountForOwner ?? 0;
 
                 return (
                   <button
@@ -167,6 +232,7 @@ export default function MessagePortalPage() {
                     onClick={() => {
                       setSelectedClientId(client.id);
                       setFormError(null);
+                      setViewingArchived(false);
                     }}
                     className={cn(
                       "w-full rounded-xl border px-3 py-3 text-left transition-colors",
@@ -175,8 +241,15 @@ export default function MessagePortalPage() {
                         : "border-border bg-background/60 hover:border-accent/40",
                     )}
                   >
-                    <span className="block text-sm font-medium text-foreground">
-                      {getClientFullName(client.firstName, client.lastName)}
+                    <span className="flex items-center justify-between gap-3">
+                      <span className="block text-sm font-medium text-foreground">
+                        {getClientFullName(client.firstName, client.lastName)}
+                      </span>
+                      {unreadCount > 0 ? (
+                        <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#f08a24] px-1.5 text-[11px] font-semibold leading-none text-white">
+                          {unreadCount > 99 ? "99+" : unreadCount}
+                        </span>
+                      ) : null}
                     </span>
                     <span className="mt-1 block truncate text-xs text-muted">
                       Sent {sentCount}
@@ -200,24 +273,38 @@ export default function MessagePortalPage() {
               </div>
             ) : (
               <>
-                <div className="border-b border-border pb-4">
-                  <h3 className="text-lg font-semibold text-foreground">
-                    {getClientFullName(selectedClient.firstName, selectedClient.lastName)}
-                  </h3>
-                  <p className="mt-1 text-sm text-muted">
-                    {selectedClient.clientUid
-                      ? "This client account is linked."
-                      : "Messages are saved here. The client iOS app is not connected yet."}
-                  </p>
+                <div className="flex items-start justify-between gap-3 border-b border-border pb-4">
+                  <div>
+                    <h3 className="text-lg font-semibold text-foreground">
+                      {getClientFullName(selectedClient.firstName, selectedClient.lastName)}
+                    </h3>
+                    <p className="mt-1 text-sm text-muted">
+                      {viewingArchived
+                        ? "Archived messages are kept here and hidden from the conversation."
+                        : selectedClient.clientUid
+                          ? "This client account is linked and can retrieve messages in the iOS app."
+                          : "Messages are saved here. The client can retrieve them in the iOS app with the email on file."}
+                    </p>
+                  </div>
+                  <ConversationActionsMenu
+                    viewingArchived={viewingArchived}
+                    archivedCount={archivedCount}
+                    onViewConversation={() => setViewingArchived(false)}
+                    onViewArchived={() => setViewingArchived(true)}
+                  />
                 </div>
 
                 <div className="flex-1 space-y-3 overflow-y-auto py-4">
                   {messagesError ? <Alert tone="error">{messagesError}</Alert> : null}
                   {messagesLoading ? <Spinner label="Loading conversation" /> : null}
-                  {!messagesLoading && messages.length === 0 ? (
-                    <p className="text-sm text-muted">No messages yet. Send the first one below.</p>
+                  {!messagesLoading && visibleMessages.length === 0 ? (
+                    <p className="text-sm text-muted">
+                      {viewingArchived
+                        ? "No archived messages."
+                        : "No messages yet. Send the first one below."}
+                    </p>
                   ) : null}
-                  {messages.map((message) => (
+                  {visibleMessages.map((message) => (
                     <div
                       key={message.id}
                       className={cn(
@@ -234,40 +321,82 @@ export default function MessagePortalPage() {
                         <MessageStatusBadge status={message.status} />
                       </div>
                       <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-foreground">{message.body}</p>
-                      <p className="mt-2 text-xs text-muted">{formatActivityTime(message.sentAt ?? message.createdAt)}</p>
+                      <div className="mt-2 flex items-center justify-between gap-3">
+                        <p className="text-xs text-muted">{formatActivityTime(message.sentAt ?? message.createdAt)}</p>
+                        <div className="flex items-center gap-2">
+                          <Button
+                            variant={viewingArchived ? "restore" : "archive"}
+                            size="sm"
+                            disabled={archivingMessageId === message.id || deleting}
+                            onClick={() => void handleArchiveMessage(message.id, !viewingArchived)}
+                          >
+                            {viewingArchived ? <RotateCcw className="h-4 w-4" /> : <Archive className="h-4 w-4" />}
+                            {archivingMessageId === message.id
+                              ? viewingArchived
+                                ? "Restoring..."
+                                : "Archiving..."
+                              : viewingArchived
+                                ? "Restore"
+                                : "Archive"}
+                          </Button>
+                          <Button
+                            variant="danger"
+                            size="sm"
+                            disabled={archivingMessageId === message.id || deleting}
+                            onClick={() => setDeletingMessage(message)}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                            Delete
+                          </Button>
+                        </div>
+                      </div>
                     </div>
                   ))}
                 </div>
 
-                <form className="space-y-3 border-t border-border pt-4" onSubmit={(event) => void handleSend(event)}>
-                  {formError ? <Alert tone="error">{formError}</Alert> : null}
-                  <Input
-                    label="Subject"
-                    name="messageSubject"
-                    value={subject}
-                    onChange={(event) => setSubject(event.target.value)}
-                    placeholder="Optional subject"
-                  />
-                  <Textarea
-                    label="Message"
-                    name="messageBody"
-                    value={body}
-                    onChange={(event) => setBody(event.target.value)}
-                    placeholder="Write a message to this client"
-                    required
-                  />
-                  <div className="flex justify-end">
-                    <Button type="submit" disabled={sending}>
-                      <Send className="h-4 w-4" />
-                      {sending ? "Saving..." : "Send message"}
-                    </Button>
-                  </div>
-                </form>
+                {viewingArchived ? null : (
+                  <form className="space-y-3 border-t border-border pt-4" onSubmit={(event) => void handleSend(event)}>
+                    {formError ? <Alert tone="error">{formError}</Alert> : null}
+                    <Input
+                      label="Subject"
+                      name="messageSubject"
+                      value={subject}
+                      onChange={(event) => setSubject(event.target.value)}
+                      placeholder="Optional subject"
+                    />
+                    <Textarea
+                      label="Message"
+                      name="messageBody"
+                      value={body}
+                      onChange={(event) => setBody(event.target.value)}
+                      placeholder="Write a message to this client"
+                      required
+                    />
+                    <div className="flex justify-end">
+                      <Button type="submit" disabled={sending}>
+                        <Send className="h-4 w-4" />
+                        {sending ? "Saving..." : "Send message"}
+                      </Button>
+                    </div>
+                  </form>
+                )}
               </>
             )}
           </Card>
         </div>
       ) : null}
+
+      <ConfirmDialog
+        key={deletingMessage?.id ?? "delete-message"}
+        open={Boolean(deletingMessage)}
+        title="Delete message"
+        description="This will permanently delete the message from the conversation. This cannot be undone."
+        confirmLabel="Delete message"
+        requireAcknowledgement
+        busy={deleting}
+        onConfirm={() => void handleDeleteMessage()}
+        onClose={() => setDeletingMessage(null)}
+      />
     </div>
   );
 }

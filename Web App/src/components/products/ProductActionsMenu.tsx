@@ -83,7 +83,7 @@ export function ProductActionsMenu({
           {product.status === "archived" ? (
             <button
               type="button"
-              className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm text-muted hover:bg-background hover:text-foreground"
+              className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm text-[#f08a24] hover:bg-background hover:text-[#d9771c]"
               onClick={() => {
                 setOpen(false);
                 onRestore(product);

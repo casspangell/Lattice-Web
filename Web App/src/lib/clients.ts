@@ -32,6 +32,16 @@ function conversationDoc(uid: string, clientId: string) {
   return doc(getDb(), "users", uid, "conversations", clientId);
 }
 
+function messagesCollection(uid: string, clientId: string) {
+  return collection(getDb(), "users", uid, "conversations", clientId, "messages");
+}
+
+async function deleteConversation(uid: string, clientId: string): Promise<void> {
+  const snapshot = await getDocs(messagesCollection(uid, clientId));
+  await Promise.all(snapshot.docs.map((messageSnapshot) => deleteDoc(messageSnapshot.ref)));
+  await deleteDoc(conversationDoc(uid, clientId));
+}
+
 function toDate(value: unknown): Date | null {
   if (value && typeof value === "object" && "toDate" in value) {
     return (value as Timestamp).toDate();
@@ -299,6 +309,7 @@ export async function deleteClient(uid: string, clientId: string): Promise<void>
     throw new Error("This client could not be found.");
   }
 
+  await deleteConversation(uid, clientId);
   await deleteDoc(clientDoc(uid, clientId));
   await deleteDoc(coachClientDoc(uid, clientId));
 

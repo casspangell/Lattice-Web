@@ -41,10 +41,16 @@ service cloud.firestore {
       );
     }
 
+    function isActiveCoachClient(ownerUid, clientId) {
+      return exists(coachClientPath(ownerUid, clientId))
+        && get(coachClientPath(ownerUid, clientId)).data.status != 'archived';
+    }
+
+    // Linked by invite/UID, or signed in with the email on the coach's client record.
     function isConversationClient(ownerUid, conversationId) {
-      return isLinkedClient(ownerUid)
-        && exists(conversationPath(ownerUid, conversationId))
-        && get(conversationPath(ownerUid, conversationId)).data.clientUid == request.auth.uid;
+      return exists(conversationPath(ownerUid, conversationId))
+        && isAssignedClient(ownerUid, get(conversationPath(ownerUid, conversationId)).data.clientId)
+        && isActiveCoachClient(ownerUid, get(conversationPath(ownerUid, conversationId)).data.clientId);
     }
 
     function isValidUserProfile() {
@@ -221,7 +227,8 @@ service cloud.firestore {
         && request.resource.data.status in ['draft', 'scheduled', 'sent', 'delivered', 'read', 'failed']
         && (request.resource.data.sentAt == null || request.resource.data.sentAt is timestamp)
         && (request.resource.data.readAt == null || request.resource.data.readAt is timestamp)
-        && (request.resource.data.scheduledAt == null || request.resource.data.scheduledAt is timestamp);
+        && (request.resource.data.scheduledAt == null || request.resource.data.scheduledAt is timestamp)
+        && (!('archived' in request.resource.data) || request.resource.data.archived is bool);
     }
 
     function messageIdentityUnchanged() {
@@ -274,11 +281,17 @@ service cloud.firestore {
       }
 
       match /assignments/{assignmentId} {
-        // The coach, or the client the assignment belongs to (read-only). Client queries must
-        // filter on `clientId` so every result is provably theirs.
+        // The coach, or the client the assignment belongs to. Client queries must filter on
+        // `clientId` so every result is provably theirs.
         allow read: if isOwner(uid) || isAssignedClient(uid, resource.data.clientId);
         allow delete: if isOwner(uid);
         allow create, update: if isOwner(uid) && isValidAssignment();
+        // The assigned client may flag the product for reorder, and change nothing else.
+        allow update: if isAssignedClient(uid, resource.data.clientId)
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['reorderRequested', 'reorderRequestedAt'])
+          && request.resource.data.reorderRequested == true
+          && request.resource.data.reorderRequestedAt == request.time;
       }
 
       match /activity/{activityId} {
@@ -294,7 +307,8 @@ service cloud.firestore {
       }
 
       match /conversations/{conversationId} {
-        allow read: if isOwner(uid) || (isLinkedClient(uid) && resource.data.clientUid == request.auth.uid);
+        allow read: if isOwner(uid)
+          || (isAssignedClient(uid, resource.data.clientId) && isActiveCoachClient(uid, resource.data.clientId));
         allow create: if isOwner(uid) && isValidConversation() && request.resource.data.clientId == conversationId;
         allow update: if isValidConversation() && (
           (isOwner(uid)
@@ -322,10 +336,14 @@ service cloud.firestore {
             || (isConversationClient(uid, conversationId)
               && request.resource.data.senderType == 'client'
               && request.resource.data.senderId == request.auth.uid
-              && request.resource.data.status == 'sent')
+              && request.resource.data.status == 'sent'
+              && (!('archived' in request.resource.data) || request.resource.data.archived == false))
           );
           allow update: if isValidMessage() && messageIdentityUnchanged() && (
             (isOwner(uid) && request.resource.data.status in ['draft', 'scheduled', 'sent', 'failed', 'read'])
+            || (isOwner(uid)
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['archived', 'updatedAt'])
+              && request.resource.data.archived is bool)
             || (isConversationClient(uid, conversationId)
               && resource.data.senderType == 'owner'
               && request.resource.data.status in ['delivered', 'read']
@@ -337,7 +355,7 @@ service cloud.firestore {
               && request.resource.data.diff(resource.data).affectedKeys()
                 .hasOnly(['status', 'readAt', 'updatedAt']))
           );
-          allow delete: if isOwner(uid) && resource.data.status in ['draft', 'scheduled', 'failed'];
+          allow delete: if isOwner(uid);
         }
       }
     }

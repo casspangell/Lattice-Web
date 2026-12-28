@@ -1,17 +1,23 @@
 "use client";
 
-import { ClipboardCheck, Package, UserCheck, Users } from "lucide-react";
+import Link from "next/link";
+import { ClipboardCheck, Package, PackagePlus, UserCheck, Users } from "lucide-react";
 import { QuickActions } from "@/components/dashboard/QuickActions";
 import { RecentActivity } from "@/components/dashboard/RecentActivity";
 import { StatCard } from "@/components/dashboard/StatCard";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
+import { useAssignments } from "@/hooks/useAssignments";
 import { useAuth } from "@/hooks/useAuth";
 import { useDashboardData } from "@/hooks/useDashboardData";
 
 export default function DashboardPage() {
   const { user } = useAuth();
   const { stats, activity, loading, error, reload } = useDashboardData(user?.uid);
+  const { assignments, loading: assignmentsLoading } = useAssignments(user?.uid);
+  const refillRequests = assignments.filter(
+    (assignment) => assignment.status === "active" && assignment.reorderRequested,
+  ).length;
 
   return (
     <div className="space-y-6">
@@ -57,6 +63,14 @@ export default function DashboardPage() {
           icon={ClipboardCheck}
           loading={loading}
         />
+        <Link href="/assignments?refill=1" className="block">
+          <StatCard
+            label="Refill requests"
+            value={refillRequests}
+            icon={PackagePlus}
+            loading={assignmentsLoading}
+          />
+        </Link>
       </section>
 
       <QuickActions />

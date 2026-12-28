@@ -1,6 +1,7 @@
 import {
   ClipboardList,
   Package,
+  PackagePlus,
   PackageX,
   UserPlus,
   UserRoundPen,
@@ -26,6 +27,7 @@ const ACTIVITY_ICONS: Record<ActivityType, LucideIcon> = {
   assignment_updated: ClipboardList,
   assignment_completed: ClipboardList,
   assignment_discontinued: ClipboardList,
+  refill_handled: PackagePlus,
 };
 
 type RecentActivityProps = {

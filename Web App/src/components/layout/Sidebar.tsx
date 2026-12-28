@@ -6,7 +6,9 @@ import { LogOut } from "lucide-react";
 import { Logo } from "@/components/layout/Logo";
 import { NAV_ITEMS } from "@/components/layout/nav";
 import { Button } from "@/components/ui/Button";
+import { useAssignments } from "@/hooks/useAssignments";
 import { useAuth } from "@/hooks/useAuth";
+import { useConversations } from "@/hooks/useConversations";
 import { cn, getInitials } from "@/lib/utils";
 
 type SidebarProps = {
@@ -18,6 +20,15 @@ export function Sidebar({ open, onClose }: SidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { user, profile, logout } = useAuth();
+  const { assignments } = useAssignments(user?.uid);
+  const { conversations } = useConversations(user?.uid);
+  const newOrderCount = assignments.filter(
+    (assignment) => assignment.status === "active" && assignment.reorderRequested,
+  ).length;
+  const unreadMessageCount = conversations.reduce(
+    (total, conversation) => total + conversation.unreadCountForOwner,
+    0,
+  );
 
   const firstName = profile?.firstName || user?.displayName?.split(" ")[0] || "Account";
   const lastName = profile?.lastName || user?.displayName?.split(" ").slice(1).join(" ") || "";
@@ -73,7 +84,23 @@ export function Sidebar({ open, onClose }: SidebarProps) {
                   )}
                 />
                 <Icon className={cn("h-4 w-4", active ? "text-accent-secondary" : "text-muted")} />
-                {item.label}
+                <span className="min-w-0 flex-1">{item.label}</span>
+                {item.href === "/assignments" && newOrderCount > 0 ? (
+                  <span
+                    className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#f08a24] px-1.5 text-[11px] font-semibold leading-none text-white"
+                    aria-label={`${newOrderCount} new ${newOrderCount === 1 ? "order" : "orders"}`}
+                  >
+                    {newOrderCount > 99 ? "99+" : newOrderCount}
+                  </span>
+                ) : null}
+                {item.href === "/follow-ups" && unreadMessageCount > 0 ? (
+                  <span
+                    className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#f08a24] px-1.5 text-[11px] font-semibold leading-none text-white"
+                    aria-label={`${unreadMessageCount} unread ${unreadMessageCount === 1 ? "message" : "messages"}`}
+                  >
+                    {unreadMessageCount > 99 ? "99+" : unreadMessageCount}
+                  </span>
+                ) : null}
               </Link>
             );
           })}

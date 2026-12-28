@@ -279,6 +279,40 @@ export async function updateProduct(uid: string, productId: string, input: Produ
   });
 }
 
+export async function setProductStatus(
+  uid: string,
+  productId: string,
+  status: Exclude<ProductStatus, "archived">,
+): Promise<void> {
+  const existing = await getProduct(uid, productId);
+
+  if (!existing) {
+    throw new Error("This product could not be found.");
+  }
+
+  if (existing.status === "archived") {
+    throw new Error("Restore this product before changing its status.");
+  }
+
+  await updateDoc(productDoc(uid, productId), {
+    name: existing.name,
+    description: existing.description,
+    category: existing.category,
+    selectedFields: existing.selectedFields,
+    status,
+    coachId: uid,
+    updatedAt: serverTimestamp(),
+  });
+
+  await writeProductsTableRecord(uid, productId, { ...existing, status });
+
+  await logActivity(uid, {
+    type: "product_updated",
+    message: `${existing.name} was marked ${status}`,
+    productId,
+  });
+}
+
 export async function archiveProduct(uid: string, productId: string): Promise<void> {
   const existing = await getProduct(uid, productId);
 
