@@ -3,12 +3,13 @@ import Playgrounds
 
 struct ContentView: View {
     var body: some View {
-        CelestialBackground()
+        RootView()
     }
 }
 
 #Preview {
     ContentView()
+        .environment(SessionStore(firebaseStatus: .missingConfigurationFile))
 }
 
 #Playground {
