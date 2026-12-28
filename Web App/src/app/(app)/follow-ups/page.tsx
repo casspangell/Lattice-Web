@@ -1,8 +1,8 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Archive, MessageSquare, Reply, RotateCcw, Send, Trash2 } from "lucide-react";
+import { Archive, ChevronDown, ChevronUp, MessageSquare, Reply, RotateCcw, Send, Trash2 } from "lucide-react";
 import { ConversationActionsMenu } from "@/components/messages/ConversationActionsMenu";
 import { MessageStatusBadge } from "@/components/messages/MessageStatusBadge";
 import { Alert } from "@/components/ui/Alert";
@@ -461,8 +461,15 @@ export default function MessagePortalPage() {
   );
 }
 
+const MAX_THREAD_INDENT = 4;
+
+function countThreadResponses(replies: MessageThreadNode[]): number {
+  return replies.reduce((total, reply) => total + 1 + countThreadResponses(reply.replies), 0);
+}
+
 type MessageThreadProps = {
   node: MessageThreadNode;
+  depth?: number;
   isReply: boolean;
   clientFirstName: string;
   viewingArchived: boolean;
@@ -484,6 +491,7 @@ type MessageThreadProps = {
 
 function MessageThread({
   node,
+  depth = 1,
   isReply,
   clientFirstName,
   viewingArchived,
@@ -504,26 +512,39 @@ function MessageThread({
 }: MessageThreadProps) {
   const { message, replies } = node;
   const composingReply = replyToMessageId === message.id;
+  const indentReply = isReply && depth <= MAX_THREAD_INDENT;
   const orderedReplies = [...replies].sort(
     (left, right) => (right.message.createdAt?.getTime() ?? 0) - (left.message.createdAt?.getTime() ?? 0),
   );
+  const responseCount = countThreadResponses(orderedReplies);
+  const [responsesExpanded, setResponsesExpanded] = useState(true);
+  const previousResponseCount = useRef(responseCount);
+  const showResponseToggle = depth === 1 && responseCount > 0;
+
+  useEffect(() => {
+    if (responseCount > previousResponseCount.current) {
+      setResponsesExpanded(true);
+    }
+
+    previousResponseCount.current = responseCount;
+  }, [responseCount]);
 
   return (
     <div
       className={cn(
         "max-w-xl space-y-2",
         message.senderType === "owner" ? "ml-auto" : "",
-        isReply ? "pl-[50px]" : "",
+        indentReply ? "pl-[50px]" : "",
       )}
     >
       <div
         className={cn(
           "rounded-2xl border px-4 py-3",
-          isReply
-            ? "border-neutral-500/40 bg-neutral-500/25"
-            : message.senderType === "owner"
-              ? "border-accent/30 bg-accent/10"
-              : "border-border bg-background",
+          message.senderType === "client"
+            ? "border-accent/50 bg-accent/25"
+            : isReply
+              ? "border-neutral-500/40 bg-neutral-500/25"
+              : "border-accent/30 bg-accent/10",
         )}
       >
         <div className="flex items-start justify-between gap-3">
@@ -536,6 +557,17 @@ function MessageThread({
         <div className="mt-2 flex items-center justify-between gap-3">
           <p className="text-xs text-muted">{formatActivityTime(message.sentAt ?? message.createdAt)}</p>
           <div className="flex flex-wrap items-center justify-end gap-2">
+            {showResponseToggle ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                aria-expanded={responsesExpanded}
+                onClick={() => setResponsesExpanded((expanded) => !expanded)}
+              >
+                {responsesExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                {responsesExpanded ? "Minimize" : `Expand (${responseCount})`}
+              </Button>
+            ) : null}
             {viewingArchived ? null : (
               <Button variant="secondary" size="sm" disabled={deleting} onClick={() => onReply(message)}>
                 <Reply className="h-4 w-4" />
@@ -571,7 +603,10 @@ function MessageThread({
       </div>
       {composingReply ? (
         <form
-          className="space-y-3 rounded-2xl border border-neutral-500/40 bg-neutral-500/25 px-4 py-3 ml-[50px]"
+          className={cn(
+            "space-y-3 rounded-2xl border border-neutral-500/40 bg-neutral-500/25 px-4 py-3",
+            depth < MAX_THREAD_INDENT ? "ml-[50px]" : "",
+          )}
           onSubmit={(event) => void onReplySubmit(event)}
         >
           {replyError ? <Alert tone="error">{replyError}</Alert> : null}
@@ -602,12 +637,13 @@ function MessageThread({
           </div>
         </form>
       ) : null}
-      {orderedReplies.length > 0 ? (
+      {orderedReplies.length > 0 && (depth > 1 || responsesExpanded) ? (
         <div className="space-y-2">
           {orderedReplies.map((reply) => (
             <MessageThread
               key={reply.message.id}
               node={reply}
+              depth={depth + 1}
               isReply
               clientFirstName={clientFirstName}
               viewingArchived={viewingArchived}
