@@ -229,6 +229,39 @@ export function extraFieldsForProduct(product: Pick<Product, "selectedFields">):
   return EXTRA_ASSIGNMENT_FIELDS.filter((field) => product.selectedFields.includes(field));
 }
 
+export function instructionsFromSavedProduct(
+  product: Pick<
+    Product,
+    "defaultDosage" | "dosageUnit" | "frequency" | "recommendedTime" | "duration" | "instructions"
+  >,
+): string {
+  const dosage = [product.defaultDosage.trim(), product.dosageUnit.trim()].filter(Boolean).join(" ");
+  const frequency = product.frequency.trim();
+  const recommendedTime = product.recommendedTime.trim();
+  const duration = product.duration.trim();
+  const existing = product.instructions.trim();
+  const parts: string[] = [];
+
+  if (dosage) {
+    parts.push(`Take ${dosage}`);
+  }
+
+  if (frequency) {
+    parts.push(dosage ? frequency : `Use this product ${frequency}`);
+  }
+
+  if (recommendedTime) {
+    parts.push(parts.length > 0 ? `at ${recommendedTime}` : `Use this product at ${recommendedTime}`);
+  }
+
+  if (duration) {
+    parts.push(parts.length > 0 ? `for ${duration}` : `Use this product for ${duration}`);
+  }
+
+  const paragraph = parts.length > 0 ? `${parts.join(" ")}.` : "";
+  return [paragraph, existing].filter(Boolean).join(" ");
+}
+
 export function draftFromProduct(clientId: string, product: Product): AssignmentDraft {
   const fieldValues: Partial<Record<ProductOptionalField, string>> = {};
 
@@ -246,7 +279,7 @@ export function draftFromProduct(clientId: string, product: Product): Assignment
     duration: product.duration,
     startDate: parseDateInput(toDateInput(new Date())),
     endDate: null,
-    instructions: product.instructions,
+    instructions: instructionsFromSavedProduct(product),
     additionalInstructions: product.additionalInstructions,
     notes: product.notes,
     fieldValues,

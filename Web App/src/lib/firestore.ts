@@ -20,6 +20,52 @@ function userDoc(uid: string) {
   return doc(getDb(), "users", uid);
 }
 
+function coachDoc(uid: string) {
+  return doc(getDb(), "coaches", uid);
+}
+
+function coachProfileFields(
+  uid: string,
+  profile: Pick<UserProfile, "firstName" | "lastName" | "email">,
+) {
+  return {
+    uid,
+    firstName: profile.firstName,
+    lastName: profile.lastName,
+    email: profile.email,
+  };
+}
+
+async function writeCoachRecord(
+  uid: string,
+  profile: Pick<UserProfile, "firstName" | "lastName" | "email">,
+): Promise<void> {
+  const ref = coachDoc(uid);
+  const snapshot = await getDoc(ref);
+
+  await setDoc(
+    ref,
+    {
+      ...coachProfileFields(uid, profile),
+      ...(snapshot.exists()
+        ? { updatedAt: serverTimestamp() }
+        : { createdAt: serverTimestamp(), updatedAt: serverTimestamp() }),
+    },
+    { merge: true },
+  );
+}
+
+async function ensureCoachRecord(
+  uid: string,
+  profile: Pick<UserProfile, "firstName" | "lastName" | "email">,
+): Promise<void> {
+  try {
+    await writeCoachRecord(uid, profile);
+  } catch {
+    // Profile loading should continue if the coaches collection is not writable yet.
+  }
+}
+
 function userCollection(uid: string, name: "clients" | "products" | "assignments" | "activity") {
   return collection(getDb(), "users", uid, name);
 }
@@ -55,6 +101,8 @@ export async function createUserProfile(
       { merge: true },
     );
   });
+
+  await writeCoachRecord(uid, profile);
 }
 
 function wait(ms: number): Promise<void> {
@@ -71,6 +119,7 @@ export async function ensureUserProfile(
     const existing = await getUserProfile(uid);
 
     if (existing) {
+      await ensureCoachRecord(uid, existing);
       return existing;
     }
 
@@ -93,8 +142,7 @@ export async function ensureUserProfile(
   });
 
   const created = await getUserProfile(uid);
-
-  return (
+  const profile =
     created ?? {
       uid,
       firstName: fallback.firstName,
@@ -102,8 +150,10 @@ export async function ensureUserProfile(
       email: fallback.email,
       createdAt: null,
       updatedAt: null,
-    }
-  );
+    };
+
+  await ensureCoachRecord(uid, profile);
+  return profile;
 }
 
 export async function getUserProfile(uid: string): Promise<UserProfile | null> {

@@ -11,6 +11,7 @@ export type ClientStatus = "active" | "inactive" | "archived";
 
 export type Client = {
   id: string;
+  coachId: string;
   firstName: string;
   lastName: string;
   email: string;

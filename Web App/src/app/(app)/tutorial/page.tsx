@@ -159,7 +159,7 @@ export default function TutorialPage() {
         <StepList
           steps={[
             "Select Assign Product from the Assignments page or from a client profile.",
-            "Choose the client, select one or more products, then review and configure dosage and dates.",
+            "Choose the client, select a product, then review and customize the saved instructions.",
             "Open an assignment to edit those details, mark it completed, or discontinue it.",
             "Filter the assignment list by client, product, status, or start-date range when you need a narrower view.",
           ]}

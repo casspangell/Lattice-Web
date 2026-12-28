@@ -5,15 +5,11 @@ import { AssignmentConfigForm } from "@/components/assignments/AssignmentConfigF
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { Select } from "@/components/ui/Select";
-import { TableFlash } from "@/components/ui/TableFlash";
 import { useToast } from "@/components/ui/ToastProvider";
-import { useTableFlash } from "@/hooks/useTableFlash";
 import {
   createAssignments,
-  datesAreInvalid,
   draftFromProduct,
   hasActiveDuplicate,
 } from "@/lib/assignments";
@@ -43,8 +39,6 @@ export function AssignProductFlow({
   const { notify } = useToast();
   const [step, setStep] = useState<"select" | "review" | "configure">("select");
   const [clientId, setClientId] = useState(defaultClientId ?? "");
-  const [search, setSearch] = useState("");
-  const [category, setCategory] = useState("all");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [drafts, setDrafts] = useState<AssignmentDraft[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -52,21 +46,16 @@ export function AssignProductFlow({
   const [duplicateOpen, setDuplicateOpen] = useState(false);
   const [riskOpen, setRiskOpen] = useState(false);
   const [allowDuplicate, setAllowDuplicate] = useState(false);
-  const { flashKey, flashTable } = useTableFlash();
 
   const selectedClient = clients.find((client) => client.id === clientId) ?? null;
-  const categories = useMemo(
-    () => Array.from(new Set(products.map((product) => product.category).filter(Boolean))).sort(),
-    [products],
+  const selectedProductId = selectedIds[0] ?? "";
+  const selectableProducts = useMemo(
+    () =>
+      products
+        .filter((product) => product.status !== "archived" || selectedIds.includes(product.id))
+        .sort((left, right) => left.name.localeCompare(right.name)),
+    [products, selectedIds],
   );
-
-  const visibleProducts = useMemo(() => {
-    const query = search.trim().toLowerCase();
-
-    return products
-      .filter((product) => (category === "all" ? true : product.category === category))
-      .filter((product) => (query ? product.name.toLowerCase().includes(query) : true));
-  }, [category, products, search]);
 
   const selectedProducts = selectedIds
     .map((productId) => products.find((product) => product.id === productId))
@@ -79,8 +68,6 @@ export function AssignProductFlow({
   function resetAndClose() {
     setStep("select");
     setClientId(defaultClientId ?? "");
-    setSearch("");
-    setCategory("all");
     setSelectedIds([]);
     setDrafts([]);
     setError(null);
@@ -90,12 +77,6 @@ export function AssignProductFlow({
     onClose();
   }
 
-  function toggleProduct(productId: string) {
-    setSelectedIds((current) =>
-      current.includes(productId) ? current.filter((id) => id !== productId) : [...current, productId],
-    );
-  }
-
   function goToReview() {
     if (!clientId) {
       setError("Select a client before assigning products.");
@@ -103,7 +84,7 @@ export function AssignProductFlow({
     }
 
     if (selectedIds.length === 0) {
-      setError("Select at least one product.");
+      setError("Select a product.");
       return;
     }
 
@@ -126,16 +107,6 @@ export function AssignProductFlow({
   function validateDrafts(): string | null {
     if (drafts.length === 0) {
       return "Keep at least one product in this assignment.";
-    }
-
-    for (const draft of drafts) {
-      if (!draft.startDate) {
-        return `Add a start date for ${draft.productSnapshot.name}.`;
-      }
-
-      if (datesAreInvalid(draft.startDate, draft.endDate)) {
-        return `The end date for ${draft.productSnapshot.name} cannot be before the start date.`;
-      }
     }
 
     return null;
@@ -203,7 +174,7 @@ export function AssignProductFlow({
         title="Assign Product"
         description={
           step === "select"
-            ? "Choose products from the catalog, then review the selection."
+            ? "Choose a product from the catalog, then review the selection."
             : step === "review"
               ? "Review the selected products before customizing each assignment."
               : "Customize each assignment. Catalog products stay unchanged."
@@ -234,80 +205,25 @@ export function AssignProductFlow({
               </Select>
             ) : null}
 
-            <div className="grid gap-3 sm:grid-cols-[1fr_180px]">
-              <Input
-                label="Search products"
-                name="assignmentSearch"
-                value={search}
-                onChange={(event) => {
-                  setSearch(event.target.value);
-                  flashTable();
-                }}
-                placeholder="Search by product name"
-              />
-              <Select
-                label="Category"
-                name="assignmentCategory"
-                value={category}
-                onChange={(event) => {
-                  setCategory(event.target.value);
-                  flashTable();
-                }}
-              >
-                <option value="all">All categories</option>
-                {categories.map((item) => (
-                  <option key={item} value={item}>
-                    {item}
-                  </option>
-                ))}
-              </Select>
-            </div>
-
-            <TableFlash flashKey={flashKey}>
-              <div className="max-h-72 space-y-2 overflow-y-auto">
-                {visibleProducts.length === 0 ? (
-                  <p className="text-sm text-muted">No matching products.</p>
-                ) : (
-                  visibleProducts.map((product) => {
-                    const selected = selectedIds.includes(product.id);
-
-                    return (
-                      <label
-                        key={product.id}
-                        className="flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-background px-3 py-3"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={selected}
-                          onChange={() => toggleProduct(product.id)}
-                          className="mt-1 h-4 w-4 accent-accent"
-                        />
-                        <span className="min-w-0">
-                          <span className="block text-sm font-medium text-foreground">
-                            {product.name}
-                            {product.status === "archived" ? " (archived)" : ""}
-                          </span>
-                          <span className="mt-1 block text-xs text-muted">
-                            {product.category || "No category"}
-                            {product.defaultDosage
-                              ? ` · Default ${product.defaultDosage} ${product.dosageUnit}`.trim()
-                              : ""}
-                          </span>
-                          <span className="mt-1 block text-sm text-muted">
-                            {product.description || "No description"}
-                          </span>
-                        </span>
-                      </label>
-                    );
-                  })
-                )}
-              </div>
-            </TableFlash>
-
-            {selectedIds.length > 0 ? (
-              <p className="text-sm text-muted">
-                {selectedIds.length} product{selectedIds.length === 1 ? "" : "s"} selected.
-              </p>
+            <Select
+              label="Products"
+              name="assignmentProduct"
+              value={selectedProductId}
+              onChange={(event) => {
+                const productId = event.target.value;
+                setSelectedIds(productId ? [productId] : []);
+              }}
+            >
+              <option value="">Select a product</option>
+              {selectableProducts.map((product) => (
+                <option key={product.id} value={product.id}>
+                  {product.name}
+                  {product.status === "archived" ? " (archived)" : ""}
+                </option>
+              ))}
+            </Select>
+            {selectableProducts.length === 0 ? (
+              <p className="text-sm text-muted">No products available.</p>
             ) : null}
 
             <div className="flex justify-end gap-3">

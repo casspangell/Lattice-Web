@@ -14,7 +14,6 @@ import { Spinner } from "@/components/ui/Spinner";
 import { useToast } from "@/components/ui/ToastProvider";
 import { useAuth } from "@/hooks/useAuth";
 import {
-  datesAreInvalid,
   draftFromAssignment,
   extraFieldsForProduct,
   getAssignment,
@@ -97,16 +96,6 @@ function AssignmentDetailContent({
 
   async function save(nextStatus = status) {
     if (!user || !assignment || !draft) {
-      return;
-    }
-
-    if (!draft.startDate) {
-      setError("Add a start date before saving.");
-      return;
-    }
-
-    if (datesAreInvalid(draft.startDate, draft.endDate)) {
-      setError("The end date cannot be before the start date.");
       return;
     }
 
@@ -247,16 +236,6 @@ function AssignmentDetailContent({
             <div className="sm:col-span-2">
               <p className="text-xs uppercase tracking-[0.16em] text-muted">Instructions</p>
               <p className="mt-1 whitespace-pre-wrap text-sm text-foreground">{assignment.instructions || "—"}</p>
-            </div>
-            <div className="sm:col-span-2">
-              <p className="text-xs uppercase tracking-[0.16em] text-muted">Additional instructions</p>
-              <p className="mt-1 whitespace-pre-wrap text-sm text-foreground">
-                {assignment.additionalInstructions || "—"}
-              </p>
-            </div>
-            <div className="sm:col-span-2">
-              <p className="text-xs uppercase tracking-[0.16em] text-muted">Notes</p>
-              <p className="mt-1 whitespace-pre-wrap text-sm text-foreground">{assignment.notes || "—"}</p>
             </div>
             {extraFieldsForProduct(assignment.productSnapshot).map((field) => (
               <div key={field} className="sm:col-span-2">

@@ -35,6 +35,65 @@ function productDoc(uid: string, productId: string) {
   return doc(getDb(), "users", uid, "products", productId);
 }
 
+function productsTableDoc(productId: string) {
+  return doc(getDb(), "products", productId);
+}
+
+function productsTableFields(
+  coachId: string,
+  productId: string,
+  product: ProductInput | Product,
+) {
+  const normalized = normalizeInput({
+    name: product.name,
+    description: product.description,
+    category: product.category,
+    status: product.status === "archived" ? "active" : product.status,
+    selectedFields: product.selectedFields,
+    brand: product.brand,
+    ingredients: product.ingredients,
+    imageUrl: product.imageUrl,
+    sku: product.sku,
+    instructions: product.instructions,
+    defaultDosage: product.defaultDosage,
+    dosageUnit: product.dosageUnit,
+    frequency: product.frequency,
+    recommendedTime: product.recommendedTime,
+    duration: product.duration,
+    additionalInstructions: product.additionalInstructions,
+    storageInstructions: product.storageInstructions,
+    warnings: product.warnings,
+    notes: product.notes,
+    websiteUrl: product.websiteUrl,
+  });
+
+  return {
+    productId,
+    coachId,
+    ...normalized,
+    status: product.status,
+  };
+}
+
+async function writeProductsTableRecord(
+  coachId: string,
+  productId: string,
+  product: ProductInput | Product,
+): Promise<void> {
+  const ref = productsTableDoc(productId);
+  const snapshot = await getDoc(ref);
+
+  await setDoc(
+    ref,
+    {
+      ...productsTableFields(coachId, productId, product),
+      ...(snapshot.exists() ? {} : { createdAt: serverTimestamp() }),
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true },
+  );
+}
+
 function toDate(value: unknown): Date | null {
   if (value && typeof value === "object" && "toDate" in value) {
     return (value as Timestamp).toDate();
@@ -153,6 +212,25 @@ export async function getProduct(uid: string, productId: string): Promise<Produc
   return mapProduct(snapshot.id, snapshot.data());
 }
 
+export async function ensureProductsTableRecords(uid: string, products: Product[]): Promise<void> {
+  for (const product of products) {
+    const tableRecord = await getDoc(productsTableDoc(product.id));
+    const tableData = tableRecord.exists() ? tableRecord.data() : null;
+    const tableMatches =
+      tableData &&
+      tableData.coachId === uid &&
+      tableData.productId === product.id &&
+      tableData.name === product.name &&
+      tableData.description === product.description &&
+      tableData.category === product.category &&
+      tableData.status === product.status;
+
+    if (!tableRecord.exists() || !tableMatches) {
+      await writeProductsTableRecord(uid, product.id, product);
+    }
+  }
+}
+
 export async function createProduct(uid: string, input: ProductInput): Promise<Product> {
   const normalized = normalizeInput(input);
   await ensureProductCategory(uid, normalized.category);
@@ -160,9 +238,12 @@ export async function createProduct(uid: string, input: ProductInput): Promise<P
 
   await setDoc(productRef, {
     ...normalized,
+    coachId: uid,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
+
+  await writeProductsTableRecord(uid, productRef.id, normalized);
 
   await logActivity(uid, {
     type: "product_created",
@@ -185,8 +266,11 @@ export async function updateProduct(uid: string, productId: string, input: Produ
 
   await updateDoc(productDoc(uid, productId), {
     ...normalized,
+    coachId: uid,
     updatedAt: serverTimestamp(),
   });
+
+  await writeProductsTableRecord(uid, productId, normalized);
 
   await logActivity(uid, {
     type: "product_updated",
@@ -208,8 +292,11 @@ export async function archiveProduct(uid: string, productId: string): Promise<vo
     category: existing.category,
     selectedFields: existing.selectedFields,
     status: "archived",
+    coachId: uid,
     updatedAt: serverTimestamp(),
   });
+
+  await writeProductsTableRecord(uid, productId, { ...existing, status: "archived" });
 
   await logActivity(uid, {
     type: "product_archived",
@@ -231,8 +318,11 @@ export async function restoreProduct(uid: string, productId: string): Promise<vo
     category: existing.category,
     selectedFields: existing.selectedFields,
     status: "active",
+    coachId: uid,
     updatedAt: serverTimestamp(),
   });
+
+  await writeProductsTableRecord(uid, productId, { ...existing, status: "active" });
 
   await logActivity(uid, {
     type: "product_updated",
@@ -249,6 +339,7 @@ export async function deleteProduct(uid: string, productId: string): Promise<voi
   }
 
   await deleteDoc(productDoc(uid, productId));
+  await deleteDoc(productsTableDoc(productId));
 
   await logActivity(uid, {
     type: "product_deleted",

@@ -24,6 +24,23 @@ service cloud.firestore {
         && get(clientLinkPath(request.auth.uid)).data.ownerUid == ownerUid;
     }
 
+    function coachClientPath(ownerUid, clientId) {
+      return /databases/$(database)/documents/coaches/$(ownerUid)/clients/$(clientId);
+    }
+
+    // The signed-in user is the client `clientId` in coach `ownerUid`'s workspace: either linked
+    // by UID through an invite (`clientLinks/{uid}`), or registered in the iOS app with the email
+    // on the coach's client record (the same match the app uses to resolve the client profile).
+    function isAssignedClient(ownerUid, clientId) {
+      return isSignedIn() && (
+        (isLinkedClient(ownerUid)
+          && get(clientLinkPath(request.auth.uid)).data.clientId == clientId)
+        || (request.auth.token.email is string
+          && exists(coachClientPath(ownerUid, clientId))
+          && get(coachClientPath(ownerUid, clientId)).data.email == request.auth.token.email)
+      );
+    }
+
     function isConversationClient(ownerUid, conversationId) {
       return isLinkedClient(ownerUid)
         && exists(conversationPath(ownerUid, conversationId))
@@ -40,6 +57,20 @@ service cloud.firestore {
         && request.resource.data.email.size() > 0;
     }
 
+    function isValidCoach(coachId) {
+      return request.resource.data.keys().hasAll(['uid', 'firstName', 'lastName', 'email', 'createdAt', 'updatedAt'])
+        && request.resource.data.uid == coachId
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.firstName is string
+        && request.resource.data.lastName is string
+        && request.resource.data.email is string
+        && request.resource.data.firstName.size() > 0
+        && request.resource.data.lastName.size() > 0
+        && request.resource.data.email.size() > 0
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp;
+    }
+
     function isValidClient() {
       return request.resource.data.keys().hasAll(['firstName', 'lastName', 'email', 'phone', 'notes', 'status', 'createdAt', 'updatedAt'])
         && request.resource.data.firstName is string
@@ -50,11 +81,32 @@ service cloud.firestore {
         && request.resource.data.status in ['active', 'inactive', 'archived']
         && request.resource.data.firstName.size() > 0
         && request.resource.data.lastName.size() > 0
-        && (!('clientUid' in request.resource.data) || request.resource.data.clientUid == null || request.resource.data.clientUid is string);
+        && (!('clientUid' in request.resource.data) || request.resource.data.clientUid == null || request.resource.data.clientUid is string)
+        && (!('coachId' in request.resource.data) || request.resource.data.coachId is string);
     }
 
     function clientUidUnchanged() {
       return request.resource.data.get('clientUid', null) == resource.data.get('clientUid', null);
+    }
+
+    function coachIdUnchanged(uid) {
+      return !('coachId' in resource.data)
+        || resource.data.coachId == ''
+        || (request.resource.data.coachId == resource.data.coachId && request.resource.data.coachId == uid);
+    }
+
+    function isValidCoachClient(coachId, clientId) {
+      return request.resource.data.keys().hasAll(['clientId', 'coachId', 'firstName', 'lastName', 'email', 'phone', 'status', 'createdAt', 'updatedAt'])
+        && request.resource.data.clientId == clientId
+        && request.resource.data.coachId == coachId
+        && request.resource.data.coachId == request.auth.uid
+        && request.resource.data.firstName is string
+        && request.resource.data.lastName is string
+        && request.resource.data.email is string
+        && request.resource.data.phone is string
+        && request.resource.data.status in ['active', 'inactive', 'archived']
+        && request.resource.data.firstName.size() > 0
+        && request.resource.data.lastName.size() > 0;
     }
 
     function isValidProductCategory() {
@@ -94,6 +146,19 @@ service cloud.firestore {
 
     function isValidProduct() {
       return request.resource.data.keys().hasAll(['name', 'description', 'category', 'status', 'selectedFields', 'createdAt', 'updatedAt'])
+        && request.resource.data.name is string
+        && request.resource.data.description is string
+        && request.resource.data.category is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.status in ['active', 'inactive', 'archived']
+        && request.resource.data.selectedFields is list
+        && (!('coachId' in request.resource.data) || request.resource.data.coachId is string);
+    }
+
+    function isValidProductsTable(productId) {
+      return request.resource.data.keys().hasAll(['productId', 'coachId', 'name', 'description', 'category', 'status', 'selectedFields', 'createdAt', 'updatedAt'])
+        && request.resource.data.productId == productId
+        && request.resource.data.coachId == request.auth.uid
         && request.resource.data.name is string
         && request.resource.data.description is string
         && request.resource.data.category is string
@@ -167,6 +232,23 @@ service cloud.firestore {
         && request.resource.data.createdAt == resource.data.createdAt;
     }
 
+    match /coaches/{coachId} {
+      allow read: if isOwner(coachId);
+      // Lets a client read their coach's profile by UID (e.g. to show the coach's name).
+      // Listing all coaches is still not allowed.
+      allow get: if isSignedIn();
+      allow create: if isOwner(coachId) && isValidCoach(coachId);
+      allow update: if isOwner(coachId) && isValidCoach(coachId)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if false;
+
+      match /clients/{clientId} {
+        allow read, delete: if isOwner(coachId);
+        allow create, update: if isOwner(coachId) && isValidCoachClient(coachId, clientId);
+      }
+    }
+
     match /users/{uid} {
       allow read: if isOwner(uid);
       allow create: if isOwner(uid) && isValidUserProfile();
@@ -176,8 +258,9 @@ service cloud.firestore {
       match /clients/{clientId} {
         allow read, delete: if isOwner(uid);
         allow create: if isOwner(uid) && isValidClient()
+          && request.resource.data.coachId == uid
           && (!('clientUid' in request.resource.data) || request.resource.data.clientUid == null);
-        allow update: if isOwner(uid) && isValidClient() && clientUidUnchanged();
+        allow update: if isOwner(uid) && isValidClient() && clientUidUnchanged() && coachIdUnchanged(uid);
       }
 
       match /products/{productId} {
@@ -191,7 +274,10 @@ service cloud.firestore {
       }
 
       match /assignments/{assignmentId} {
-        allow read, delete: if isOwner(uid);
+        // The coach, or the client the assignment belongs to (read-only). Client queries must
+        // filter on `clientId` so every result is provably theirs.
+        allow read: if isOwner(uid) || isAssignedClient(uid, resource.data.clientId);
+        allow delete: if isOwner(uid);
         allow create, update: if isOwner(uid) && isValidAssignment();
       }
 
@@ -273,8 +359,40 @@ service cloud.firestore {
       }
     }
 
+    // Clients who registered in the iOS app, keyed by their Firebase Auth UID.
+    match /clients/{clientUid} {
+      allow get: if isOwner(clientUid);
+      allow create: if isOwner(clientUid)
+        && request.resource.data.keys().hasOnly(['uid', 'email', 'createdAt', 'updatedAt'])
+        && request.resource.data.uid == clientUid
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /products/{productId} {
+      allow get: if isSignedIn() && (resource == null || resource.data.coachId == request.auth.uid);
+      allow list: if isSignedIn() && resource.data.coachId == request.auth.uid;
+      allow delete: if isSignedIn() && resource.data.coachId == request.auth.uid;
+      allow create: if isSignedIn() && isValidProductsTable(productId);
+      allow update: if isSignedIn()
+        && resource.data.coachId == request.auth.uid
+        && request.resource.data.coachId == resource.data.coachId
+        && isValidProductsTable(productId);
+    }
+
     match /inviteCodes/{codeHash} {
       allow read, write: if false;
+    }
+
+    // Lets a client registering in the iOS app find the client record a coach created for them
+    // (collection-group query on `email`). Only records whose email exactly matches the email on
+    // the signed-in user's own login can be read.
+    match /{path=**}/clients/{clientId} {
+      allow list: if isSignedIn()
+        && request.auth.token.email is string
+        && resource.data.email == request.auth.token.email;
     }
 
     match /{document=**} {

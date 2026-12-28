@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { subscribeToClients } from "@/lib/clients";
+import { ensureClientCoachAssociations, subscribeToClients } from "@/lib/clients";
 import { getFirestoreErrorMessage } from "@/lib/errors";
 import type { Client } from "@/types";
 
@@ -21,6 +21,9 @@ export function useClients(uid: string | undefined) {
         setClients(nextClients);
         setError(null);
         setLoading(false);
+        void ensureClientCoachAssociations(uid, nextClients).catch(() => {
+          // The directory can still load if a coach association write is delayed.
+        });
       },
       (loadError) => {
         setError(getFirestoreErrorMessage(loadError));

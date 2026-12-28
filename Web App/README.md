@@ -57,6 +57,13 @@ users/{uid}
   products/{productId}
   assignments/{assignmentId}
   activity/{activityId}
+
+coaches/{uid}
+  uid, firstName, lastName, email, createdAt, updatedAt
+  clients/{clientId}
+
+products/{productId}
+  productId, coachId, name, description, category, status, selectedFields, createdAt, updatedAt
 ```
 
 Dashboard statistics read live counts from those collections. Empty collections display as zero.
@@ -64,7 +71,7 @@ Dashboard statistics read live counts from those collections. Empty collections 
 ## Security
 
 - Dashboard routes require a signed-in, email-verified user.
-- Firestore rules allow a user to read and write only `users/{theirUid}` and its subcollections.
+- Firestore rules allow a user to read and write only `users/{theirUid}`, `coaches/{theirUid}`, those subcollections, and `products` records they own.
 - Firebase Admin credentials are not used in this frontend app.
 
 ## Scripts
