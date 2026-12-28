@@ -74,6 +74,7 @@ function mapMessage(id: string, data: Record<string, unknown>): ConversationMess
         ? data.status
         : "sent",
     archived: data.archived === true,
+    replyToMessageId: typeof data.replyToMessageId === "string" && data.replyToMessageId ? data.replyToMessageId : null,
     createdAt: toDate(data.createdAt),
     sentAt: toDate(data.sentAt),
     readAt: toDate(data.readAt),

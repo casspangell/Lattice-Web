@@ -228,7 +228,10 @@ service cloud.firestore {
         && (request.resource.data.sentAt == null || request.resource.data.sentAt is timestamp)
         && (request.resource.data.readAt == null || request.resource.data.readAt is timestamp)
         && (request.resource.data.scheduledAt == null || request.resource.data.scheduledAt is timestamp)
-        && (!('archived' in request.resource.data) || request.resource.data.archived is bool);
+        && (!('archived' in request.resource.data) || request.resource.data.archived is bool)
+        && (!('replyToMessageId' in request.resource.data)
+          || request.resource.data.replyToMessageId == null
+          || request.resource.data.replyToMessageId is string);
     }
 
     function messageIdentityUnchanged() {
@@ -236,7 +239,8 @@ service cloud.firestore {
         && request.resource.data.senderType == resource.data.senderType
         && request.resource.data.subject == resource.data.subject
         && request.resource.data.body == resource.data.body
-        && request.resource.data.createdAt == resource.data.createdAt;
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.get('replyToMessageId', null) == resource.data.get('replyToMessageId', null);
     }
 
     match /coaches/{coachId} {

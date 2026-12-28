@@ -2,7 +2,7 @@
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Archive, MessageSquare, RotateCcw, Send, Trash2 } from "lucide-react";
+import { Archive, MessageSquare, Reply, RotateCcw, Send, Trash2 } from "lucide-react";
 import { ConversationActionsMenu } from "@/components/messages/ConversationActionsMenu";
 import { MessageStatusBadge } from "@/components/messages/MessageStatusBadge";
 import { Alert } from "@/components/ui/Alert";
@@ -20,6 +20,7 @@ import { useConversationSentCounts } from "@/hooks/useConversationSentCounts";
 import { useConversations } from "@/hooks/useConversations";
 import { useMessages } from "@/hooks/useMessages";
 import { getFirestoreErrorMessage } from "@/lib/errors";
+import { buildMessageThreads, threadHasUnread, type MessageThreadNode } from "@/lib/messageThreads";
 import { deleteMessage, markConversationReadByOwner, sendOwnerMessage, setMessageArchived } from "@/lib/messaging";
 import { cn, formatActivityTime, getClientFullName } from "@/lib/utils";
 import type { ConversationMessage } from "@/types";
@@ -39,12 +40,17 @@ export default function MessagePortalPage() {
   const [archivingMessageId, setArchivingMessageId] = useState<string | null>(null);
   const [deletingMessage, setDeletingMessage] = useState<ConversationMessage | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [replyToMessage, setReplyToMessage] = useState<ConversationMessage | null>(null);
+  const [replySubject, setReplySubject] = useState("");
+  const [replyBody, setReplyBody] = useState("");
+  const [replying, setReplying] = useState(false);
+  const [replyError, setReplyError] = useState<string | null>(null);
 
   const conversationByClientId = useMemo(() => {
     return Object.fromEntries(conversations.map((conversation) => [conversation.clientId, conversation]));
   }, [conversations]);
   const conversationIds = useMemo(() => conversations.map((conversation) => conversation.id), [conversations]);
-  const sentCountsByConversationId = useConversationSentCounts(user?.uid, conversationIds);
+  const countsByConversationId = useConversationSentCounts(user?.uid, conversationIds);
 
   const visibleClients = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -61,8 +67,14 @@ export default function MessagePortalPage() {
       .sort((left, right) => {
         const leftConversation = conversationByClientId[left.id];
         const rightConversation = conversationByClientId[right.id];
-        const leftUnread = leftConversation?.unreadCountForOwner ?? 0;
-        const rightUnread = rightConversation?.unreadCountForOwner ?? 0;
+        const leftUnread = Math.max(
+          leftConversation?.unreadCountForOwner ?? 0,
+          leftConversation ? countsByConversationId[leftConversation.id]?.unread ?? 0 : 0,
+        );
+        const rightUnread = Math.max(
+          rightConversation?.unreadCountForOwner ?? 0,
+          rightConversation ? countsByConversationId[rightConversation.id]?.unread ?? 0 : 0,
+        );
 
         if (leftUnread > 0 !== rightUnread > 0) {
           return leftUnread > 0 ? -1 : 1;
@@ -79,7 +91,7 @@ export default function MessagePortalPage() {
           getClientFullName(right.firstName, right.lastName),
         );
       });
-  }, [clients, conversationByClientId, search]);
+  }, [clients, conversationByClientId, countsByConversationId, search]);
 
   const selectedClient = clients.find((client) => client.id === selectedClientId) ?? null;
   const selectedConversation = selectedClientId ? conversationByClientId[selectedClientId] ?? null : null;
@@ -91,6 +103,18 @@ export default function MessagePortalPage() {
     () => messages.filter((message) => message.archived === viewingArchived),
     [messages, viewingArchived],
   );
+  const messageThreads = useMemo(() => {
+    return buildMessageThreads(visibleMessages).sort((left, right) => {
+      const leftUnread = threadHasUnread(left);
+      const rightUnread = threadHasUnread(right);
+
+      if (leftUnread !== rightUnread) {
+        return leftUnread ? -1 : 1;
+      }
+
+      return (left.message.createdAt?.getTime() ?? 0) - (right.message.createdAt?.getTime() ?? 0);
+    });
+  }, [visibleMessages]);
   const archivedCount = useMemo(() => messages.filter((message) => message.archived).length, [messages]);
 
   const loading = clientsLoading || conversationsLoading;
@@ -101,48 +125,96 @@ export default function MessagePortalPage() {
   const searchError =
     search.trim() && visibleClients.length === 0 ? "No matching clients." : undefined;
 
+  const selectedConversationId = selectedConversation?.id ?? null;
+
   useEffect(() => {
-    if (!user || !selectedConversation || selectedConversation.unreadCountForOwner === 0) {
+    if (!user || !selectedConversationId) {
       return;
     }
 
-    void markConversationReadByOwner(user.uid, selectedConversation.id).catch(() => {
-      // The conversation can still be read if the unread count cannot be cleared yet.
-    });
-  }, [selectedConversation, user]);
+    return () => {
+      void markConversationReadByOwner(user.uid, selectedConversationId).catch(() => {
+        // The conversation can still be read if the unread count cannot be cleared yet.
+      });
+    };
+  }, [selectedConversationId, user]);
 
-  async function handleSend(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function resetReplyComposer() {
+    setReplyToMessage(null);
+    setReplySubject("");
+    setReplyBody("");
+    setReplyError(null);
+  }
 
+  async function sendMessage(input: {
+    subject: string;
+    body: string;
+    replyToMessageId: string | null;
+    setError: (message: string | null) => void;
+    setBusy: (busy: boolean) => void;
+    onSuccess: () => void;
+  }) {
     if (!user || !selectedClient) {
-      setFormError("Select a client before sending a message.");
+      input.setError("Select a client before sending a message.");
       return;
     }
 
-    if (!body.trim()) {
-      setFormError("Enter a message before sending.");
+    if (!input.body.trim()) {
+      input.setError("Enter a message before sending.");
       return;
     }
 
-    setSending(true);
-    setFormError(null);
+    input.setBusy(true);
+    input.setError(null);
 
     try {
       await sendOwnerMessage(user.uid, selectedClient.id, {
-        subject,
-        body,
+        subject: input.subject,
+        body: input.body,
         status: "sent",
+        replyToMessageId: input.replyToMessageId,
       });
-      setSubject("");
-      setBody("");
+      input.onSuccess();
       notify("success", "Message saved.");
     } catch (sendError) {
       const message = getFirestoreErrorMessage(sendError);
-      setFormError(message);
+      input.setError(message);
       notify("error", message);
     } finally {
-      setSending(false);
+      input.setBusy(false);
     }
+  }
+
+  async function handleSend(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await sendMessage({
+      subject,
+      body,
+      replyToMessageId: null,
+      setError: setFormError,
+      setBusy: setSending,
+      onSuccess: () => {
+        setSubject("");
+        setBody("");
+      },
+    });
+  }
+
+  async function handleReply(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (!replyToMessage) {
+      return;
+    }
+
+    await sendMessage({
+      subject: replySubject,
+      body: replyBody,
+      replyToMessageId: replyToMessage.id,
+      setError: setReplyError,
+      setBusy: setReplying,
+      onSuccess: resetReplyComposer,
+    });
   }
 
   async function handleArchiveMessage(messageId: string, archived: boolean) {
@@ -222,8 +294,11 @@ export default function MessagePortalPage() {
               {visibleClients.map((client) => {
                 const conversation = conversationByClientId[client.id];
                 const selected = client.id === selectedClientId;
-                const sentCount = conversation ? sentCountsByConversationId[conversation.id] ?? 0 : 0;
-                const unreadCount = conversation?.unreadCountForOwner ?? 0;
+                const sentCount = conversation ? countsByConversationId[conversation.id]?.sent ?? 0 : 0;
+                const unreadCount = Math.max(
+                  conversation?.unreadCountForOwner ?? 0,
+                  conversation ? countsByConversationId[conversation.id]?.unread ?? 0 : 0,
+                );
 
                 return (
                   <button
@@ -233,6 +308,7 @@ export default function MessagePortalPage() {
                       setSelectedClientId(client.id);
                       setFormError(null);
                       setViewingArchived(false);
+                      resetReplyComposer();
                     }}
                     className={cn(
                       "w-full rounded-xl border px-3 py-3 text-left transition-colors",
@@ -290,7 +366,10 @@ export default function MessagePortalPage() {
                     viewingArchived={viewingArchived}
                     archivedCount={archivedCount}
                     onViewConversation={() => setViewingArchived(false)}
-                    onViewArchived={() => setViewingArchived(true)}
+                    onViewArchived={() => {
+                      setViewingArchived(true);
+                      resetReplyComposer();
+                    }}
                   />
                 </div>
 
@@ -304,53 +383,34 @@ export default function MessagePortalPage() {
                         : "No messages yet. Send the first one below."}
                     </p>
                   ) : null}
-                  {visibleMessages.map((message) => (
-                    <div
-                      key={message.id}
-                      className={cn(
-                        "max-w-xl rounded-2xl border px-4 py-3",
-                        message.senderType === "owner"
-                          ? "ml-auto border-accent/30 bg-accent/10"
-                          : "border-border bg-background",
-                      )}
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <p className="text-sm font-medium text-foreground">
-                          {message.subject || (message.senderType === "owner" ? "You" : selectedClient.firstName)}
-                        </p>
-                        <MessageStatusBadge status={message.status} />
-                      </div>
-                      <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-foreground">{message.body}</p>
-                      <div className="mt-2 flex items-center justify-between gap-3">
-                        <p className="text-xs text-muted">{formatActivityTime(message.sentAt ?? message.createdAt)}</p>
-                        <div className="flex items-center gap-2">
-                          <Button
-                            variant={viewingArchived ? "restore" : "archive"}
-                            size="sm"
-                            disabled={archivingMessageId === message.id || deleting}
-                            onClick={() => void handleArchiveMessage(message.id, !viewingArchived)}
-                          >
-                            {viewingArchived ? <RotateCcw className="h-4 w-4" /> : <Archive className="h-4 w-4" />}
-                            {archivingMessageId === message.id
-                              ? viewingArchived
-                                ? "Restoring..."
-                                : "Archiving..."
-                              : viewingArchived
-                                ? "Restore"
-                                : "Archive"}
-                          </Button>
-                          <Button
-                            variant="danger"
-                            size="sm"
-                            disabled={archivingMessageId === message.id || deleting}
-                            onClick={() => setDeletingMessage(message)}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                            Delete
-                          </Button>
-                        </div>
-                      </div>
-                    </div>
+                  {messageThreads.map((thread) => (
+                    <MessageThread
+                      key={thread.message.id}
+                      node={thread}
+                      isReply={false}
+                      clientFirstName={selectedClient.firstName}
+                      viewingArchived={viewingArchived}
+                      archivingMessageId={archivingMessageId}
+                      deleting={deleting}
+                      replyToMessageId={replyToMessage?.id ?? null}
+                      replySubject={replySubject}
+                      replyBody={replyBody}
+                      replyError={replyError}
+                      replying={replying}
+                      onArchive={handleArchiveMessage}
+                      onDelete={setDeletingMessage}
+                      onReply={(message) => {
+                        setReplyToMessage(message);
+                        setReplySubject("");
+                        setReplyBody("");
+                        setReplyError(null);
+                        setViewingArchived(false);
+                      }}
+                      onReplySubjectChange={setReplySubject}
+                      onReplyBodyChange={setReplyBody}
+                      onReplySubmit={handleReply}
+                      onCancelReply={resetReplyComposer}
+                    />
                   ))}
                 </div>
 
@@ -397,6 +457,178 @@ export default function MessagePortalPage() {
         onConfirm={() => void handleDeleteMessage()}
         onClose={() => setDeletingMessage(null)}
       />
+    </div>
+  );
+}
+
+type MessageThreadProps = {
+  node: MessageThreadNode;
+  isReply: boolean;
+  clientFirstName: string;
+  viewingArchived: boolean;
+  archivingMessageId: string | null;
+  deleting: boolean;
+  replyToMessageId: string | null;
+  replySubject: string;
+  replyBody: string;
+  replyError: string | null;
+  replying: boolean;
+  onArchive: (messageId: string, archived: boolean) => Promise<void>;
+  onDelete: (message: ConversationMessage) => void;
+  onReply: (message: ConversationMessage) => void;
+  onReplySubjectChange: (value: string) => void;
+  onReplyBodyChange: (value: string) => void;
+  onReplySubmit: (event: FormEvent<HTMLFormElement>) => Promise<void>;
+  onCancelReply: () => void;
+};
+
+function MessageThread({
+  node,
+  isReply,
+  clientFirstName,
+  viewingArchived,
+  archivingMessageId,
+  deleting,
+  replyToMessageId,
+  replySubject,
+  replyBody,
+  replyError,
+  replying,
+  onArchive,
+  onDelete,
+  onReply,
+  onReplySubjectChange,
+  onReplyBodyChange,
+  onReplySubmit,
+  onCancelReply,
+}: MessageThreadProps) {
+  const { message, replies } = node;
+  const composingReply = replyToMessageId === message.id;
+  const orderedReplies = [...replies].sort(
+    (left, right) => (right.message.createdAt?.getTime() ?? 0) - (left.message.createdAt?.getTime() ?? 0),
+  );
+
+  return (
+    <div
+      className={cn(
+        "max-w-xl space-y-2",
+        message.senderType === "owner" ? "ml-auto" : "",
+        isReply ? "pl-[50px]" : "",
+      )}
+    >
+      <div
+        className={cn(
+          "rounded-2xl border px-4 py-3",
+          isReply
+            ? "border-neutral-500/40 bg-neutral-500/25"
+            : message.senderType === "owner"
+              ? "border-accent/30 bg-accent/10"
+              : "border-border bg-background",
+        )}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <p className="text-sm font-medium text-foreground">
+            {message.subject || (message.senderType === "owner" ? "You" : clientFirstName)}
+          </p>
+          <MessageStatusBadge status={message.status} />
+        </div>
+        <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-foreground">{message.body}</p>
+        <div className="mt-2 flex items-center justify-between gap-3">
+          <p className="text-xs text-muted">{formatActivityTime(message.sentAt ?? message.createdAt)}</p>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {viewingArchived ? null : (
+              <Button variant="secondary" size="sm" disabled={deleting} onClick={() => onReply(message)}>
+                <Reply className="h-4 w-4" />
+                Reply
+              </Button>
+            )}
+            <Button
+              variant={viewingArchived ? "restore" : "archive"}
+              size="sm"
+              disabled={archivingMessageId === message.id || deleting}
+              onClick={() => void onArchive(message.id, !viewingArchived)}
+            >
+              {viewingArchived ? <RotateCcw className="h-4 w-4" /> : <Archive className="h-4 w-4" />}
+              {archivingMessageId === message.id
+                ? viewingArchived
+                  ? "Restoring..."
+                  : "Archiving..."
+                : viewingArchived
+                  ? "Restore"
+                  : "Archive"}
+            </Button>
+            <Button
+              variant="danger"
+              size="sm"
+              disabled={archivingMessageId === message.id || deleting}
+              onClick={() => onDelete(message)}
+            >
+              <Trash2 className="h-4 w-4" />
+              Delete
+            </Button>
+          </div>
+        </div>
+      </div>
+      {composingReply ? (
+        <form
+          className="space-y-3 rounded-2xl border border-neutral-500/40 bg-neutral-500/25 px-4 py-3 ml-[50px]"
+          onSubmit={(event) => void onReplySubmit(event)}
+        >
+          {replyError ? <Alert tone="error">{replyError}</Alert> : null}
+          <Input
+            label="Subject"
+            name={`replySubject-${message.id}`}
+            value={replySubject}
+            onChange={(event) => onReplySubjectChange(event.target.value)}
+            placeholder="Optional subject"
+          />
+          <Textarea
+            label="Reply"
+            name={`replyBody-${message.id}`}
+            value={replyBody}
+            onChange={(event) => onReplyBodyChange(event.target.value)}
+            placeholder="Write a reply"
+            required
+            autoFocus
+          />
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={onCancelReply}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={replying}>
+              <Send className="h-4 w-4" />
+              {replying ? "Saving..." : "Send reply"}
+            </Button>
+          </div>
+        </form>
+      ) : null}
+      {orderedReplies.length > 0 ? (
+        <div className="space-y-2">
+          {orderedReplies.map((reply) => (
+            <MessageThread
+              key={reply.message.id}
+              node={reply}
+              isReply
+              clientFirstName={clientFirstName}
+              viewingArchived={viewingArchived}
+              archivingMessageId={archivingMessageId}
+              deleting={deleting}
+              replyToMessageId={replyToMessageId}
+              replySubject={replySubject}
+              replyBody={replyBody}
+              replyError={replyError}
+              replying={replying}
+              onArchive={onArchive}
+              onDelete={onDelete}
+              onReply={onReply}
+              onReplySubjectChange={onReplySubjectChange}
+              onReplyBodyChange={onReplyBodyChange}
+              onReplySubmit={onReplySubmit}
+              onCancelReply={onCancelReply}
+            />
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }

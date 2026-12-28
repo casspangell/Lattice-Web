@@ -93,6 +93,7 @@ function mapMessage(id: string, data: Record<string, unknown>): ConversationMess
     body: typeof data.body === "string" ? data.body : "",
     status: isMessageStatus(data.status) ? data.status : "draft",
     archived: data.archived === true,
+    replyToMessageId: typeof data.replyToMessageId === "string" && data.replyToMessageId ? data.replyToMessageId : null,
     createdAt: toDate(data.createdAt),
     sentAt: toDate(data.sentAt),
     readAt: toDate(data.readAt),
@@ -217,6 +218,7 @@ export async function sendOwnerMessage(
     body: string;
     status?: Extract<MessageStatus, "draft" | "scheduled" | "sent">;
     scheduledAt?: Date | null;
+    replyToMessageId?: string | null;
   },
 ): Promise<ConversationMessage> {
   const body = input.body.trim();
@@ -249,6 +251,7 @@ export async function sendOwnerMessage(
       body,
       status,
       archived: false,
+      replyToMessageId: input.replyToMessageId ?? null,
       createdAt: now,
       sentAt: status === "sent" ? now : null,
       readAt: null,

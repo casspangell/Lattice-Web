@@ -232,6 +232,7 @@ export type ConversationMessage = {
   body: string;
   status: MessageStatus;
   archived: boolean;
+  replyToMessageId: string | null;
   createdAt: Date | null;
   sentAt: Date | null;
   readAt: Date | null;

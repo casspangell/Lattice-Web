@@ -184,7 +184,8 @@ export default function TutorialPage() {
             "Add a client first if the portal is empty.",
             "Search the client list, then select a client to open the conversation.",
             "Enter the message, add a subject if you want one, and select Send message.",
-            "Review earlier messages and their status badges in the conversation history.",
+            "Review earlier messages and their status badges in the conversation history. Replies are nested under the message they answer.",
+            "Select Reply on a message to open the composer directly underneath that message.",
             "Archive a message to hide it from the conversation, then open View archived messages from the conversation menu to review or restore it.",
             "Delete a message if you need to remove it permanently.",
           ]}
