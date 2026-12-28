@@ -3,7 +3,6 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Archive, ChevronDown, ChevronUp, MessageSquare, Reply, RotateCcw, Send, Trash2 } from "lucide-react";
-import { ConversationActionsMenu } from "@/components/messages/ConversationActionsMenu";
 import { MessageStatusBadge } from "@/components/messages/MessageStatusBadge";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -20,8 +19,23 @@ import { useConversationSentCounts } from "@/hooks/useConversationSentCounts";
 import { useConversations } from "@/hooks/useConversations";
 import { useMessages } from "@/hooks/useMessages";
 import { getFirestoreErrorMessage } from "@/lib/errors";
-import { buildMessageThreads, threadHasUnread, type MessageThreadNode } from "@/lib/messageThreads";
-import { deleteMessage, markConversationReadByOwner, sendOwnerMessage, setMessageArchived } from "@/lib/messaging";
+import {
+  buildMessageThreads,
+  collectThreadMessageIds,
+  countUnreadMessages,
+  findThreadNode,
+  threadHasUnread,
+  type MessageThreadNode,
+} from "@/lib/messageThreads";
+import {
+  deleteMessages,
+  markMessageReadByOwner,
+  markMessagesReadByOwner,
+  markMessagesUnreadByOwner,
+  sendOwnerMessage,
+  setMessageArchived,
+  setMessagesArchived,
+} from "@/lib/messaging";
 import { cn, formatActivityTime, getClientFullName } from "@/lib/utils";
 import type { ConversationMessage } from "@/types";
 
@@ -40,6 +54,11 @@ export default function MessagePortalPage() {
   const [archivingMessageId, setArchivingMessageId] = useState<string | null>(null);
   const [deletingMessage, setDeletingMessage] = useState<ConversationMessage | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [markingMessageId, setMarkingMessageId] = useState<string | null>(null);
+  const [selectedMessageIds, setSelectedMessageIds] = useState<string[]>([]);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [confirmingBulkDelete, setConfirmingBulkDelete] = useState(false);
+  const selectAllRef = useRef<HTMLInputElement>(null);
   const [replyToMessage, setReplyToMessage] = useState<ConversationMessage | null>(null);
   const [replySubject, setReplySubject] = useState("");
   const [replyBody, setReplyBody] = useState("");
@@ -115,7 +134,17 @@ export default function MessagePortalPage() {
       return (left.message.createdAt?.getTime() ?? 0) - (right.message.createdAt?.getTime() ?? 0);
     });
   }, [visibleMessages]);
+  const conversationThreads = useMemo(() => buildMessageThreads(messages), [messages]);
+  const deletingTopMessage = Boolean(
+    deletingMessage && messageThreads.some((thread) => thread.message.id === deletingMessage.id),
+  );
   const archivedCount = useMemo(() => messages.filter((message) => message.archived).length, [messages]);
+  const visibleMessageIds = useMemo(() => visibleMessages.map((message) => message.id), [visibleMessages]);
+  const selectedVisibleIds = selectedMessageIds.filter((messageId) => visibleMessageIds.includes(messageId));
+  const allVisibleSelected = visibleMessageIds.length > 0 && selectedVisibleIds.length === visibleMessageIds.length;
+  const bulkDeleteRemovesThreads = selectedVisibleIds.some((messageId) =>
+    messageThreads.some((thread) => thread.message.id === messageId),
+  );
 
   const loading = clientsLoading || conversationsLoading;
   const error = clientsError || conversationsError;
@@ -125,19 +154,16 @@ export default function MessagePortalPage() {
   const searchError =
     search.trim() && visibleClients.length === 0 ? "No matching clients." : undefined;
 
-  const selectedConversationId = selectedConversation?.id ?? null;
-
   useEffect(() => {
-    if (!user || !selectedConversationId) {
-      return;
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate = selectedVisibleIds.length > 0 && !allVisibleSelected;
     }
+  }, [allVisibleSelected, selectedVisibleIds.length]);
 
-    return () => {
-      void markConversationReadByOwner(user.uid, selectedConversationId).catch(() => {
-        // The conversation can still be read if the unread count cannot be cleared yet.
-      });
-    };
-  }, [selectedConversationId, user]);
+  function clearMessageSelection() {
+    setSelectedMessageIds([]);
+    setConfirmingBulkDelete(false);
+  }
 
   function resetReplyComposer() {
     setReplyToMessage(null);
@@ -217,6 +243,22 @@ export default function MessagePortalPage() {
     });
   }
 
+  async function handleMarkRead(messageId: string) {
+    if (!user || !selectedConversation) {
+      return;
+    }
+
+    setMarkingMessageId(messageId);
+
+    try {
+      await markMessageReadByOwner(user.uid, selectedConversation.id, messageId);
+    } catch (markError) {
+      notify("error", getFirestoreErrorMessage(markError));
+    } finally {
+      setMarkingMessageId(null);
+    }
+  }
+
   async function handleArchiveMessage(messageId: string, archived: boolean) {
     if (!user || !selectedConversation) {
       return;
@@ -239,12 +281,123 @@ export default function MessagePortalPage() {
       return;
     }
 
+    const threadNode = deletingTopMessage ? findThreadNode(conversationThreads, deletingMessage.id) : null;
+    const messageIds = threadNode ? collectThreadMessageIds(threadNode) : [deletingMessage.id];
+
     setDeleting(true);
 
     try {
-      await deleteMessage(user.uid, selectedConversation.id, deletingMessage.id);
+      await deleteMessages(user.uid, selectedConversation.id, messageIds);
+      if (replyToMessage && messageIds.includes(replyToMessage.id)) {
+        resetReplyComposer();
+      }
       setDeletingMessage(null);
-      notify("success", "Message deleted.");
+      notify("success", messageIds.length > 1 ? "Thread deleted." : "Message deleted.");
+    } catch (deleteError) {
+      notify("error", getFirestoreErrorMessage(deleteError));
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  function toggleMessageSelection(messageId: string) {
+    setSelectedMessageIds((current) =>
+      current.includes(messageId) ? current.filter((id) => id !== messageId) : [...current, messageId],
+    );
+  }
+
+  function toggleSelectAll() {
+    setSelectedMessageIds(allVisibleSelected ? [] : visibleMessageIds);
+  }
+
+  function selectedDeleteIds() {
+    const messageIds = new Set<string>();
+
+    for (const messageId of selectedVisibleIds) {
+      const isTopMessage = messageThreads.some((thread) => thread.message.id === messageId);
+      const threadNode = isTopMessage ? findThreadNode(conversationThreads, messageId) : null;
+
+      if (threadNode) {
+        for (const threadMessageId of collectThreadMessageIds(threadNode)) {
+          messageIds.add(threadMessageId);
+        }
+      } else {
+        messageIds.add(messageId);
+      }
+    }
+
+    return [...messageIds];
+  }
+
+  async function handleBulkArchive() {
+    if (!user || !selectedConversation || selectedVisibleIds.length === 0) {
+      return;
+    }
+
+    setBulkBusy(true);
+
+    try {
+      await setMessagesArchived(user.uid, selectedConversation.id, selectedVisibleIds, !viewingArchived);
+      setSelectedMessageIds([]);
+      notify("success", viewingArchived ? "Messages restored." : "Messages archived.");
+    } catch (archiveError) {
+      notify("error", getFirestoreErrorMessage(archiveError));
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function handleBulkReadState(read: boolean) {
+    if (!user || !selectedConversation || selectedVisibleIds.length === 0) {
+      return;
+    }
+
+    const eligible = visibleMessages.filter((message) => {
+      if (!selectedVisibleIds.includes(message.id) || message.senderType !== "client") {
+        return false;
+      }
+
+      return read ? message.status !== "read" : message.status === "read";
+    });
+
+    if (eligible.length === 0) {
+      notify("error", read ? "Select an unread client message to mark as read." : "Select a read client message to mark as unread.");
+      return;
+    }
+
+    setBulkBusy(true);
+
+    try {
+      if (read) {
+        await markMessagesReadByOwner(user.uid, selectedConversation.id, selectedVisibleIds);
+      } else {
+        await markMessagesUnreadByOwner(user.uid, selectedConversation.id, selectedVisibleIds);
+      }
+      setSelectedMessageIds([]);
+      notify("success", read ? "Messages marked as read." : "Messages marked as unread.");
+    } catch (markError) {
+      notify("error", getFirestoreErrorMessage(markError));
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function handleBulkDelete() {
+    if (!user || !selectedConversation || selectedVisibleIds.length === 0) {
+      return;
+    }
+
+    const messageIds = selectedDeleteIds();
+    setDeleting(true);
+
+    try {
+      await deleteMessages(user.uid, selectedConversation.id, messageIds);
+      if (replyToMessage && messageIds.includes(replyToMessage.id)) {
+        resetReplyComposer();
+      }
+      setSelectedMessageIds([]);
+      setConfirmingBulkDelete(false);
+      notify("success", messageIds.length > 1 ? "Messages deleted." : "Message deleted.");
     } catch (deleteError) {
       notify("error", getFirestoreErrorMessage(deleteError));
     } finally {
@@ -308,6 +461,7 @@ export default function MessagePortalPage() {
                       setSelectedClientId(client.id);
                       setFormError(null);
                       setViewingArchived(false);
+                      clearMessageSelection();
                       resetReplyComposer();
                     }}
                     className={cn(
@@ -362,16 +516,91 @@ export default function MessagePortalPage() {
                           : "Messages are saved here. The client can retrieve them in the iOS app with the email on file."}
                     </p>
                   </div>
-                  <ConversationActionsMenu
-                    viewingArchived={viewingArchived}
-                    archivedCount={archivedCount}
-                    onViewConversation={() => setViewingArchived(false)}
-                    onViewArchived={() => {
-                      setViewingArchived(true);
-                      resetReplyComposer();
-                    }}
-                  />
+                  <div className="inline-flex shrink-0 rounded-xl border border-border bg-background p-1">
+                    <button
+                      type="button"
+                      className={cn(
+                        "rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
+                        viewingArchived ? "text-muted hover:text-foreground" : "bg-card text-foreground",
+                      )}
+                      aria-pressed={!viewingArchived}
+                      onClick={() => {
+                        setViewingArchived(false);
+                        clearMessageSelection();
+                      }}
+                    >
+                      Current
+                    </button>
+                    <button
+                      type="button"
+                      className={cn(
+                        "rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
+                        viewingArchived ? "bg-card text-foreground" : "text-muted hover:text-foreground",
+                      )}
+                      aria-pressed={viewingArchived}
+                      onClick={() => {
+                        setViewingArchived(true);
+                        clearMessageSelection();
+                        resetReplyComposer();
+                      }}
+                    >
+                      Archived{archivedCount > 0 ? ` (${archivedCount})` : ""}
+                    </button>
+                  </div>
                 </div>
+
+                {visibleMessageIds.length > 0 ? (
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border py-3">
+                    <label className="flex items-center gap-2 text-sm text-foreground">
+                      <input
+                        ref={selectAllRef}
+                        type="checkbox"
+                        checked={allVisibleSelected}
+                        disabled={bulkBusy || deleting}
+                        onChange={toggleSelectAll}
+                        className="h-4 w-4 rounded border-border bg-background accent-accent"
+                      />
+                      Select all
+                    </label>
+                    {selectedVisibleIds.length > 0 ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs text-muted">{selectedVisibleIds.length} selected</span>
+                        <Button
+                          variant="archive"
+                          size="sm"
+                          disabled={bulkBusy || deleting}
+                          onClick={() => void handleBulkArchive()}
+                        >
+                          {viewingArchived ? "Restore" : "Archive"}
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={bulkBusy || deleting}
+                          onClick={() => void handleBulkReadState(true)}
+                        >
+                          Mark as read
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={bulkBusy || deleting}
+                          onClick={() => void handleBulkReadState(false)}
+                        >
+                          Mark as unread
+                        </Button>
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          disabled={bulkBusy || deleting}
+                          onClick={() => setConfirmingBulkDelete(true)}
+                        >
+                          Delete
+                        </Button>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
 
                 <div className="flex-1 space-y-3 overflow-y-auto py-4">
                   {messagesError ? <Alert tone="error">{messagesError}</Alert> : null}
@@ -391,7 +620,11 @@ export default function MessagePortalPage() {
                       clientFirstName={selectedClient.firstName}
                       viewingArchived={viewingArchived}
                       archivingMessageId={archivingMessageId}
+                      markingMessageId={markingMessageId}
                       deleting={deleting}
+                      selectedMessageIds={selectedMessageIds}
+                      onToggleSelect={toggleMessageSelection}
+                      onMarkRead={(messageId) => void handleMarkRead(messageId)}
                       replyToMessageId={replyToMessage?.id ?? null}
                       replySubject={replySubject}
                       replyBody={replyBody}
@@ -405,6 +638,7 @@ export default function MessagePortalPage() {
                         setReplyBody("");
                         setReplyError(null);
                         setViewingArchived(false);
+                        clearMessageSelection();
                       }}
                       onReplySubjectChange={setReplySubject}
                       onReplyBodyChange={setReplyBody}
@@ -449,13 +683,35 @@ export default function MessagePortalPage() {
       <ConfirmDialog
         key={deletingMessage?.id ?? "delete-message"}
         open={Boolean(deletingMessage)}
-        title="Delete message"
-        description="This will permanently delete the message from the conversation. This cannot be undone."
-        confirmLabel="Delete message"
+        title={deletingTopMessage ? "Delete thread" : "Delete message"}
+        description={
+          deletingTopMessage
+            ? "This will permanently delete all messages in this thread. This cannot be undone."
+            : "This will permanently delete the message from the conversation. This cannot be undone."
+        }
+        confirmLabel={deletingTopMessage ? "Delete thread" : "Delete message"}
         requireAcknowledgement
+        acknowledgementLabel="I understand"
         busy={deleting}
         onConfirm={() => void handleDeleteMessage()}
         onClose={() => setDeletingMessage(null)}
+      />
+
+      <ConfirmDialog
+        key={confirmingBulkDelete ? "delete-selected-messages" : "delete-selected-closed"}
+        open={confirmingBulkDelete}
+        title={bulkDeleteRemovesThreads ? "Delete selected threads" : "Delete selected messages"}
+        description={
+          bulkDeleteRemovesThreads
+            ? "This will permanently delete the selected messages. Deleting a top message also deletes every message in that thread. This cannot be undone."
+            : "This will permanently delete the selected messages from the conversation. This cannot be undone."
+        }
+        confirmLabel="Delete"
+        requireAcknowledgement
+        acknowledgementLabel="I understand"
+        busy={deleting}
+        onConfirm={() => void handleBulkDelete()}
+        onClose={() => setConfirmingBulkDelete(false)}
       />
     </div>
   );
@@ -474,7 +730,11 @@ type MessageThreadProps = {
   clientFirstName: string;
   viewingArchived: boolean;
   archivingMessageId: string | null;
+  markingMessageId: string | null;
   deleting: boolean;
+  selectedMessageIds: string[];
+  onToggleSelect: (messageId: string) => void;
+  onMarkRead: (messageId: string) => void;
   replyToMessageId: string | null;
   replySubject: string;
   replyBody: string;
@@ -496,7 +756,11 @@ function MessageThread({
   clientFirstName,
   viewingArchived,
   archivingMessageId,
+  markingMessageId,
   deleting,
+  selectedMessageIds,
+  onToggleSelect,
+  onMarkRead,
   replyToMessageId,
   replySubject,
   replyBody,
@@ -520,6 +784,15 @@ function MessageThread({
   const [responsesExpanded, setResponsesExpanded] = useState(true);
   const previousResponseCount = useRef(responseCount);
   const showResponseToggle = depth === 1 && responseCount > 0;
+  const minimizedWithReplies = showResponseToggle && !responsesExpanded;
+  const hiddenUnreadCount = minimizedWithReplies
+    ? orderedReplies.reduce((total, reply) => total + countUnreadMessages(reply), 0)
+    : 0;
+  const isNewReply =
+    isReply &&
+    message.senderType === "client" &&
+    (message.status === "sent" || message.status === "delivered");
+  const hasNewReply = isNewReply || orderedReplies.some((reply) => countUnreadMessages(reply) > 0);
 
   useEffect(() => {
     if (responseCount > previousResponseCount.current) {
@@ -540,18 +813,50 @@ function MessageThread({
       <div
         className={cn(
           "rounded-2xl border px-4 py-3",
-          message.senderType === "client"
-            ? "border-accent/50 bg-accent/25"
-            : isReply
-              ? "border-neutral-500/40 bg-neutral-500/25"
-              : "border-accent/30 bg-accent/10",
+          minimizedWithReplies
+            ? "border-[#d6b400] bg-[#f5d90a]/25"
+            : message.senderType === "client"
+              ? "border-accent/50 bg-accent/25"
+              : isReply
+                ? "border-neutral-500/40 bg-neutral-500/25"
+                : "border-accent/30 bg-accent/10",
         )}
       >
         <div className="flex items-start justify-between gap-3">
-          <p className="text-sm font-medium text-foreground">
-            {message.subject || (message.senderType === "owner" ? "You" : clientFirstName)}
-          </p>
-          <MessageStatusBadge status={message.status} />
+          <div className="flex min-w-0 items-start gap-2">
+            <input
+              type="checkbox"
+              checked={selectedMessageIds.includes(message.id)}
+              onChange={() => onToggleSelect(message.id)}
+              aria-label="Select message"
+              className="mt-0.5 h-4 w-4 shrink-0 rounded border-border bg-background accent-accent"
+            />
+            <p className="text-sm font-medium text-foreground">
+              {message.subject || (message.senderType === "owner" ? "You" : clientFirstName)}
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            {hasNewReply ? (
+              <span className="inline-flex rounded-full border border-accent/40 bg-accent/15 px-2 py-0.5 text-[11px] font-medium uppercase tracking-[0.12em] text-accent-secondary">
+                New reply
+              </span>
+            ) : null}
+            {hiddenUnreadCount > 0 ? (
+              <span
+                className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#f08a24] px-1.5 text-[11px] font-semibold leading-none text-[#111019]"
+                aria-label={`${hiddenUnreadCount} unread ${hiddenUnreadCount === 1 ? "message" : "messages"}`}
+              >
+                {hiddenUnreadCount > 99 ? "99+" : hiddenUnreadCount}
+              </span>
+            ) : null}
+            <MessageStatusBadge
+              status={message.status}
+              senderType={message.senderType}
+              marking={markingMessageId === message.id}
+              threadUnread={depth === 1 && threadHasUnread(node)}
+              onMarkRead={() => onMarkRead(message.id)}
+            />
+          </div>
         </div>
         <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-foreground">{message.body}</p>
         <div className="mt-2 flex items-center justify-between gap-3">
@@ -562,6 +867,13 @@ function MessageThread({
                 variant="secondary"
                 size="sm"
                 aria-expanded={responsesExpanded}
+                aria-label={
+                  responsesExpanded
+                    ? "Minimize responses"
+                    : hiddenUnreadCount > 0
+                      ? `Expand ${responseCount} ${responseCount === 1 ? "response" : "responses"}, ${hiddenUnreadCount} unread`
+                      : `Expand ${responseCount} ${responseCount === 1 ? "response" : "responses"}`
+                }
                 onClick={() => setResponsesExpanded((expanded) => !expanded)}
               >
                 {responsesExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
@@ -648,7 +960,11 @@ function MessageThread({
               clientFirstName={clientFirstName}
               viewingArchived={viewingArchived}
               archivingMessageId={archivingMessageId}
+              markingMessageId={markingMessageId}
               deleting={deleting}
+              selectedMessageIds={selectedMessageIds}
+              onToggleSelect={onToggleSelect}
+              onMarkRead={onMarkRead}
               replyToMessageId={replyToMessageId}
               replySubject={replySubject}
               replyBody={replyBody}

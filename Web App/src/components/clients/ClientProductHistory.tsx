@@ -135,7 +135,7 @@ export function ClientProductHistory({
         description={
           selected?.status === "active"
             ? "This product is already active for this client."
-            : "Review this assignment and restore it as an active product if needed."
+            : "Review this assignment and activate it if needed."
         }
         onClose={() => {
           if (!busy) {
@@ -169,7 +169,7 @@ export function ClientProductHistory({
               </Link>
               {selected.status !== "active" ? (
                 <Button onClick={requestMakeActive} disabled={busy}>
-                  {busy ? "Saving..." : "Make active"}
+                  {busy ? "Saving..." : "Activate"}
                 </Button>
               ) : null}
             </div>
@@ -179,9 +179,9 @@ export function ClientProductHistory({
 
       <ConfirmDialog
         open={duplicateOpen}
-        title="Make active anyway?"
-        description={`${selected?.productSnapshot.name ?? "This product"} already has an active assignment for this client. Making this history item active will create another active assignment.`}
-        confirmLabel="Make active"
+        title="Activate anyway?"
+        description={`${selected?.productSnapshot.name ?? "This product"} already has an active assignment for this client. Activating this order will create another active assignment.`}
+        confirmLabel="Activate"
         confirmVariant="primary"
         busy={busy}
         onConfirm={() => void makeSelectedActive()}

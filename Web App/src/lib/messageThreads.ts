@@ -100,13 +100,42 @@ export function buildMessageThreads(messages: ConversationMessage[]): MessageThr
   return roots;
 }
 
-export function threadHasUnread(node: MessageThreadNode): boolean {
-  if (
+function isUnreadMessage(node: MessageThreadNode): boolean {
+  return (
     node.message.senderType === "client" &&
     (node.message.status === "sent" || node.message.status === "delivered")
-  ) {
+  );
+}
+
+export function threadHasUnread(node: MessageThreadNode): boolean {
+  if (isUnreadMessage(node)) {
     return true;
   }
 
   return node.replies.some(threadHasUnread);
+}
+
+export function countUnreadMessages(node: MessageThreadNode): number {
+  const unread = isUnreadMessage(node) ? 1 : 0;
+
+  return unread + node.replies.reduce((total, reply) => total + countUnreadMessages(reply), 0);
+}
+
+export function findThreadNode(nodes: MessageThreadNode[], messageId: string): MessageThreadNode | null {
+  for (const node of nodes) {
+    if (node.message.id === messageId) {
+      return node;
+    }
+
+    const nested = findThreadNode(node.replies, messageId);
+    if (nested) {
+      return nested;
+    }
+  }
+
+  return null;
+}
+
+export function collectThreadMessageIds(node: MessageThreadNode): string[] {
+  return [node.message.id, ...node.replies.flatMap(collectThreadMessageIds)];
 }

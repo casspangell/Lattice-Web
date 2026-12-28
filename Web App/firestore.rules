@@ -290,12 +290,17 @@ service cloud.firestore {
         allow read: if isOwner(uid) || isAssignedClient(uid, resource.data.clientId);
         allow delete: if isOwner(uid);
         allow create, update: if isOwner(uid) && isValidAssignment();
-        // The assigned client may flag the product for reorder, and change nothing else.
+        // The assigned client may flag the product for reorder, or cancel that request
+        // (flag false, timestamp removed), and change nothing else.
         allow update: if isAssignedClient(uid, resource.data.clientId)
           && request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly(['reorderRequested', 'reorderRequestedAt'])
-          && request.resource.data.reorderRequested == true
-          && request.resource.data.reorderRequestedAt == request.time;
+          && (
+            (request.resource.data.reorderRequested == true
+              && request.resource.data.reorderRequestedAt == request.time)
+            || (request.resource.data.reorderRequested == false
+              && !('reorderRequestedAt' in request.resource.data))
+          );
       }
 
       match /activity/{activityId} {

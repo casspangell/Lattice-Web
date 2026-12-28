@@ -12,10 +12,11 @@ import type { Assignment } from "@/types";
 
 type AssignedProductsProps = {
   assignments: Assignment[];
-  onComplete: (assignment: Assignment) => void;
+  onArchive: (assignment: Assignment) => void;
+  onActivate: (assignment: Assignment) => void;
 };
 
-export function AssignedProducts({ assignments, onComplete }: AssignedProductsProps) {
+export function AssignedProducts({ assignments, onArchive, onActivate }: AssignedProductsProps) {
   if (assignments.length === 0) {
     return (
       <EmptyState
@@ -84,10 +85,14 @@ export function AssignedProducts({ assignments, onComplete }: AssignedProductsPr
               </Button>
             </Link>
             {assignment.status === "active" ? (
-              <Button variant="secondary" size="sm" onClick={() => onComplete(assignment)}>
-                Mark completed
+              <Button variant="secondary" size="sm" onClick={() => onArchive(assignment)}>
+                Archive
               </Button>
-            ) : null}
+            ) : (
+              <Button variant="secondary" size="sm" onClick={() => onActivate(assignment)}>
+                Activate
+              </Button>
+            )}
           </div>
         </Card>
       ))}

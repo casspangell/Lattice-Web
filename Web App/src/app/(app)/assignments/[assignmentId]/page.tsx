@@ -16,9 +16,12 @@ import { Spinner } from "@/components/ui/Spinner";
 import { useToast } from "@/components/ui/ToastProvider";
 import { useAuth } from "@/hooks/useAuth";
 import {
+  datesAreInvalid,
   draftFromAssignment,
   extraFieldsForProduct,
   getAssignment,
+  hasActiveDuplicate,
+  listAssignments,
   resolveReorderRequest,
   subscribeToAssignment,
   updateAssignment,
@@ -51,6 +54,7 @@ function AssignmentDetailContent({
   const [saving, setSaving] = useState(false);
   const [resolving, setResolving] = useState(false);
   const [confirmHandledOpen, setConfirmHandledOpen] = useState(false);
+  const [confirmActivateOpen, setConfirmActivateOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -138,6 +142,11 @@ function AssignmentDetailContent({
       return;
     }
 
+    if (datesAreInvalid(draft.startDate, draft.endDate)) {
+      setError("The end date cannot be before the start date.");
+      return;
+    }
+
     setSaving(true);
     setError(null);
 
@@ -153,11 +162,40 @@ function AssignmentDetailContent({
         setStatus(refreshed.status);
       }
       setEditing(false);
-      notify("success", nextStatus === "discontinued" ? "Order archived." : "Assignment updated.");
+      setConfirmActivateOpen(false);
+      notify(
+        "success",
+        nextStatus === "discontinued"
+          ? "Order archived."
+          : nextStatus === "active" && assignment.status !== "active"
+            ? "Order activated."
+            : "Assignment updated.",
+      );
     } catch (saveError) {
       setError(getFirestoreErrorMessage(saveError));
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function requestActivate() {
+    if (!user || !assignment) {
+      return;
+    }
+
+    setError(null);
+
+    try {
+      const existing = await listAssignments(user.uid);
+
+      if (hasActiveDuplicate(existing, assignment.clientId, assignment.productId, assignment.id)) {
+        setConfirmActivateOpen(true);
+        return;
+      }
+
+      await save("active");
+    } catch (activateError) {
+      setError(getFirestoreErrorMessage(activateError));
     }
   }
 
@@ -230,14 +268,28 @@ function AssignmentDetailContent({
           <p className="mt-2 text-sm text-muted">{clientName}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" onClick={() => setEditing((current) => !current)}>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              if (editing) {
+                setDraft(draftFromAssignment(assignment));
+                setStatus(assignment.status);
+                setError(null);
+              }
+              setEditing((current) => !current);
+            }}
+          >
             {editing ? "Cancel edit" : "Edit assignment"}
           </Button>
           {assignment.status === "active" ? (
             <Button variant="secondary" onClick={() => void save("discontinued")} disabled={saving}>
-              Mark completed
+              Archive
             </Button>
-          ) : null}
+          ) : (
+            <Button variant="secondary" onClick={() => void requestActivate()} disabled={saving}>
+              Activate
+            </Button>
+          )}
         </div>
       </div>
 
@@ -323,6 +375,16 @@ function AssignmentDetailContent({
               <p className="text-xs uppercase tracking-[0.16em] text-muted">Instructions</p>
               <p className="mt-1 whitespace-pre-wrap text-sm text-foreground">{assignment.instructions || "—"}</p>
             </div>
+            <div className="sm:col-span-2">
+              <p className="text-xs uppercase tracking-[0.16em] text-muted">Additional instructions</p>
+              <p className="mt-1 whitespace-pre-wrap text-sm text-foreground">
+                {assignment.additionalInstructions || "—"}
+              </p>
+            </div>
+            <div className="sm:col-span-2">
+              <p className="text-xs uppercase tracking-[0.16em] text-muted">Notes</p>
+              <p className="mt-1 whitespace-pre-wrap text-sm text-foreground">{assignment.notes || "—"}</p>
+            </div>
             {extraFieldsForProduct(assignment.productSnapshot).map((field) => (
               <div key={field} className="sm:col-span-2">
                 <p className="text-xs uppercase tracking-[0.16em] text-muted">
@@ -369,6 +431,17 @@ function AssignmentDetailContent({
         busy={resolving}
         onConfirm={() => void markRefillHandled()}
         onClose={() => setConfirmHandledOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={confirmActivateOpen}
+        title="Activate anyway?"
+        description={`${assignment.productSnapshot.name} already has an active assignment for this client. Activating this order will create another active assignment.`}
+        confirmLabel="Activate"
+        confirmVariant="primary"
+        busy={saving}
+        onConfirm={() => void save("active")}
+        onClose={() => setConfirmActivateOpen(false)}
       />
     </div>
   );

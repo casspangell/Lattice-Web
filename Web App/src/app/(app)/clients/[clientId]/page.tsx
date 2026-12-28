@@ -22,7 +22,7 @@ import { useAssignments } from "@/hooks/useAssignments";
 import { useAuth } from "@/hooks/useAuth";
 import { useClients } from "@/hooks/useClients";
 import { useProducts } from "@/hooks/useProducts";
-import { draftFromAssignment, updateAssignment } from "@/lib/assignments";
+import { draftFromAssignment, hasActiveDuplicate, updateAssignment } from "@/lib/assignments";
 import {
   archiveClient,
   deleteClient,
@@ -59,6 +59,8 @@ export default function ClientProfilePage({
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [assignOpen, setAssignOpen] = useState(false);
   const [historyBusy, setHistoryBusy] = useState(false);
+  const [activateTarget, setActivateTarget] = useState<Assignment | null>(null);
+  const [activateDuplicateOpen, setActivateDuplicateOpen] = useState(false);
 
   useEffect(() => {
     if (!user) {
@@ -227,7 +229,7 @@ export default function ClientProfilePage({
     try {
       await updateAssignment(user.uid, assignment.id, draftFromAssignment(assignment), status, fullName);
       await reload();
-      notify("success", "Order archived.");
+      notify("success", status === "active" ? "Order activated." : "Order archived.");
     } catch (saveError) {
       notify("error", getFirestoreErrorMessage(saveError));
     }
@@ -243,7 +245,7 @@ export default function ClientProfilePage({
     try {
       await updateAssignment(user.uid, assignment.id, draftFromAssignment(assignment), "active", fullName);
       await reload();
-      notify("success", `${assignment.productSnapshot.name} is active again.`);
+      notify("success", "Order activated.");
       return true;
     } catch (saveError) {
       notify("error", getFirestoreErrorMessage(saveError));
@@ -349,7 +351,16 @@ export default function ClientProfilePage({
         </div>
         <AssignedProducts
           assignments={clientAssignments}
-          onComplete={(assignment) => void updateAssignmentStatus(assignment, "discontinued")}
+          onArchive={(assignment) => void updateAssignmentStatus(assignment, "discontinued")}
+          onActivate={(assignment) => {
+            if (hasActiveDuplicate(clientAssignments, assignment.clientId, assignment.productId, assignment.id)) {
+              setActivateTarget(assignment);
+              setActivateDuplicateOpen(true);
+              return;
+            }
+
+            void updateAssignmentStatus(assignment, "active");
+          }}
         />
       </div>
 
@@ -415,6 +426,28 @@ export default function ClientProfilePage({
         busy={saving}
         onConfirm={() => void handleDelete()}
         onClose={() => setDeleteOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={activateDuplicateOpen}
+        title="Activate anyway?"
+        description={`${activateTarget?.productSnapshot.name ?? "This product"} already has an active assignment for this client. Activating this order will create another active assignment.`}
+        confirmLabel="Activate"
+        confirmVariant="primary"
+        busy={historyBusy}
+        onConfirm={() => {
+          if (!activateTarget) {
+            return;
+          }
+
+          void updateAssignmentStatus(activateTarget, "active");
+          setActivateDuplicateOpen(false);
+          setActivateTarget(null);
+        }}
+        onClose={() => {
+          setActivateDuplicateOpen(false);
+          setActivateTarget(null);
+        }}
       />
     </div>
   );

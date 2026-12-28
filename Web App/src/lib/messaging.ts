@@ -317,52 +317,63 @@ function conversationPreview(messages: ConversationMessage[]): {
   };
 }
 
-export async function setMessageArchived(
+export async function setMessagesArchived(
   uid: string,
   conversationId: string,
-  messageId: string,
+  messageIds: string[],
   archived: boolean,
 ): Promise<void> {
+  const uniqueIds = [...new Set(messageIds)];
   const messages = await listMessages(uid, conversationId);
-  const target = messages.find((message) => message.id === messageId);
+  const targets = messages.filter((message) => uniqueIds.includes(message.id) && message.archived !== archived);
 
-  if (!target) {
-    throw new Error("This message could not be found.");
-  }
-
-  if (target.archived === archived) {
+  if (targets.length === 0) {
+    const anyExist = messages.some((message) => uniqueIds.includes(message.id));
+    if (!anyExist) {
+      throw new Error("This message could not be found.");
+    }
     return;
   }
 
-  const nextMessages = messages.map((message) =>
-    message.id === messageId ? { ...message, archived } : message,
-  );
+  const targetIds = new Set(targets.map((message) => message.id));
+  const nextMessages = messages.map((message) => (targetIds.has(message.id) ? { ...message, archived } : message));
   const preview = conversationPreview(nextMessages);
 
   await runTransaction(getDb(), async (transaction) => {
-    const conversationSnapshot = await transaction.get(conversationDoc(uid, conversationId));
-    const messageSnapshot = await transaction.get(doc(messagesCollection(uid, conversationId), messageId));
+    const conversationRef = conversationDoc(uid, conversationId);
+    const conversationSnapshot = await transaction.get(conversationRef);
+    const messageSnapshots = [];
+
+    for (const target of targets) {
+      messageSnapshots.push(await transaction.get(doc(messagesCollection(uid, conversationId), target.id)));
+    }
 
     if (!conversationSnapshot.exists()) {
       throw new Error("This conversation could not be found.");
     }
 
-    if (!messageSnapshot.exists()) {
-      throw new Error("This message could not be found.");
+    for (const messageSnapshot of messageSnapshots) {
+      if (messageSnapshot.exists()) {
+        transaction.update(messageSnapshot.ref, {
+          archived,
+          updatedAt: serverTimestamp(),
+        });
+      }
     }
-
-    transaction.update(doc(messagesCollection(uid, conversationId), messageId), {
-      archived,
-      updatedAt: serverTimestamp(),
-    });
 
     const currentUnread =
       typeof conversationSnapshot.data().unreadCountForOwner === "number"
         ? conversationSnapshot.data().unreadCountForOwner
         : 0;
-    const unreadDelta = isUnreadOwnerMessage(target) ? (archived ? -1 : 1) : 0;
+    const unreadDelta = targets.reduce((total, target) => {
+      if (!isUnreadOwnerMessage(target)) {
+        return total;
+      }
 
-    transaction.update(conversationDoc(uid, conversationId), {
+      return total + (archived ? -1 : 1);
+    }, 0);
+
+    transaction.update(conversationRef, {
       lastMessage: preview.lastMessage,
       lastMessageAt: preview.lastMessageAt ? Timestamp.fromDate(preview.lastMessageAt) : null,
       unreadCountForOwner: Math.max(currentUnread + unreadDelta, 0),
@@ -371,30 +382,50 @@ export async function setMessageArchived(
   });
 }
 
-export async function deleteMessage(uid: string, conversationId: string, messageId: string): Promise<void> {
-  const messages = await listMessages(uid, conversationId);
-  const target = messages.find((message) => message.id === messageId);
+export async function setMessageArchived(
+  uid: string,
+  conversationId: string,
+  messageId: string,
+  archived: boolean,
+): Promise<void> {
+  await setMessagesArchived(uid, conversationId, [messageId], archived);
+}
 
-  if (!target) {
+export async function deleteMessage(uid: string, conversationId: string, messageId: string): Promise<void> {
+  await deleteMessages(uid, conversationId, [messageId]);
+}
+
+export async function deleteMessages(uid: string, conversationId: string, messageIds: string[]): Promise<void> {
+  const uniqueIds = [...new Set(messageIds)];
+  const messages = await listMessages(uid, conversationId);
+  const targets = messages.filter((message) => uniqueIds.includes(message.id));
+
+  if (targets.length === 0) {
     throw new Error("This message could not be found.");
   }
 
-  const nextMessages = messages.filter((message) => message.id !== messageId);
+  const targetIds = new Set(targets.map((message) => message.id));
+  const nextMessages = messages.filter((message) => !targetIds.has(message.id));
   const preview = conversationPreview(nextMessages);
 
   await runTransaction(getDb(), async (transaction) => {
-    const conversationSnapshot = await transaction.get(conversationDoc(uid, conversationId));
-    const messageSnapshot = await transaction.get(doc(messagesCollection(uid, conversationId), messageId));
+    const conversationRef = conversationDoc(uid, conversationId);
+    const conversationSnapshot = await transaction.get(conversationRef);
+    const messageSnapshots = [];
+
+    for (const target of targets) {
+      messageSnapshots.push(await transaction.get(doc(messagesCollection(uid, conversationId), target.id)));
+    }
 
     if (!conversationSnapshot.exists()) {
       throw new Error("This conversation could not be found.");
     }
 
-    if (!messageSnapshot.exists()) {
-      throw new Error("This message could not be found.");
+    for (const messageSnapshot of messageSnapshots) {
+      if (messageSnapshot.exists()) {
+        transaction.delete(messageSnapshot.ref);
+      }
     }
-
-    transaction.delete(doc(messagesCollection(uid, conversationId), messageId));
 
     const currentOwnerUnread =
       typeof conversationSnapshot.data().unreadCountForOwner === "number"
@@ -404,14 +435,106 @@ export async function deleteMessage(uid: string, conversationId: string, message
       typeof conversationSnapshot.data().unreadCountForClient === "number"
         ? conversationSnapshot.data().unreadCountForClient
         : 0;
-    const ownerUnreadDelta = isUnreadOwnerMessage(target) && !target.archived ? -1 : 0;
-    const clientUnreadDelta = isUnreadClientMessage(target) ? -1 : 0;
+    const ownerUnreadDelta = targets.reduce(
+      (total, target) => total + (isUnreadOwnerMessage(target) && !target.archived ? -1 : 0),
+      0,
+    );
+    const clientUnreadDelta = targets.reduce(
+      (total, target) => total + (isUnreadClientMessage(target) ? -1 : 0),
+      0,
+    );
 
-    transaction.update(conversationDoc(uid, conversationId), {
+    transaction.update(conversationRef, {
       lastMessage: preview.lastMessage,
       lastMessageAt: preview.lastMessageAt ? Timestamp.fromDate(preview.lastMessageAt) : null,
       unreadCountForOwner: Math.max(currentOwnerUnread + ownerUnreadDelta, 0),
       unreadCountForClient: Math.max(currentClientUnread + clientUnreadDelta, 0),
+      updatedAt: serverTimestamp(),
+    });
+  });
+}
+
+export async function markMessagesReadByOwner(
+  uid: string,
+  conversationId: string,
+  messageIds: string[],
+): Promise<void> {
+  await setMessagesReadStateByOwner(uid, conversationId, messageIds, true);
+}
+
+export async function markMessagesUnreadByOwner(
+  uid: string,
+  conversationId: string,
+  messageIds: string[],
+): Promise<void> {
+  await setMessagesReadStateByOwner(uid, conversationId, messageIds, false);
+}
+
+export async function markMessageReadByOwner(
+  uid: string,
+  conversationId: string,
+  messageId: string,
+): Promise<void> {
+  await markMessagesReadByOwner(uid, conversationId, [messageId]);
+}
+
+async function setMessagesReadStateByOwner(
+  uid: string,
+  conversationId: string,
+  messageIds: string[],
+  read: boolean,
+): Promise<void> {
+  const uniqueIds = [...new Set(messageIds)];
+  const messages = await listMessages(uid, conversationId);
+  const targets = messages.filter((message) => {
+    if (!uniqueIds.includes(message.id) || message.senderType !== "client") {
+      return false;
+    }
+
+    if (!CLIENT_VISIBLE_STATUSES.includes(message.status)) {
+      return false;
+    }
+
+    return read ? message.status !== "read" : message.status === "read";
+  });
+
+  if (targets.length === 0) {
+    return;
+  }
+
+  await runTransaction(getDb(), async (transaction) => {
+    const conversationRef = conversationDoc(uid, conversationId);
+    const conversationSnapshot = await transaction.get(conversationRef);
+    const messageSnapshots = [];
+
+    for (const target of targets) {
+      messageSnapshots.push(await transaction.get(doc(messagesCollection(uid, conversationId), target.id)));
+    }
+
+    if (!conversationSnapshot.exists()) {
+      throw new Error("This conversation could not be found.");
+    }
+
+    for (const messageSnapshot of messageSnapshots) {
+      if (!messageSnapshot.exists()) {
+        continue;
+      }
+
+      transaction.update(messageSnapshot.ref, {
+        status: read ? "read" : "sent",
+        readAt: read ? serverTimestamp() : null,
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    const currentUnread =
+      typeof conversationSnapshot.data().unreadCountForOwner === "number"
+        ? conversationSnapshot.data().unreadCountForOwner
+        : 0;
+    const unreadDelta = targets.reduce((total, target) => (target.archived ? total : total + (read ? -1 : 1)), 0);
+
+    transaction.update(conversationRef, {
+      unreadCountForOwner: Math.max(currentUnread + unreadDelta, 0),
       updatedAt: serverTimestamp(),
     });
   });

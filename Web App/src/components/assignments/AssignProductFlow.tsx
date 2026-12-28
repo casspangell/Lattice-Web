@@ -10,6 +10,7 @@ import { Select } from "@/components/ui/Select";
 import { useToast } from "@/components/ui/ToastProvider";
 import {
   createAssignments,
+  datesAreInvalid,
   draftFromProduct,
   hasActiveDuplicate,
 } from "@/lib/assignments";
@@ -107,6 +108,10 @@ export function AssignProductFlow({
   function validateDrafts(): string | null {
     if (drafts.length === 0) {
       return "Keep at least one product in this assignment.";
+    }
+
+    if (drafts.some((draft) => datesAreInvalid(draft.startDate, draft.endDate))) {
+      return "The end date cannot be before the start date.";
     }
 
     return null;
