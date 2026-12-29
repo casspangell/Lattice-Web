@@ -1,0 +1,55 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Lattice demo ECR repository
+
+Parameters:
+  ProjectSlug:
+    Type: String
+    Default: lattice
+    AllowedPattern: "^[a-z][a-z0-9-]{1,30}$"
+
+Resources:
+  Repository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: !Ref ProjectSlug
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      ImageTagMutability: MUTABLE
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {
+            "rules": [
+              {
+                "rulePriority": 1,
+                "description": "Keep only the last 10 images",
+                "selection": {
+                  "tagStatus": "any",
+                  "countType": "imageCountMoreThan",
+                  "countNumber": 10
+                },
+                "action": {
+                  "type": "expire"
+                }
+              }
+            ]
+          }
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectSlug
+
+Outputs:
+  RepositoryName:
+    Description: ECR repository name
+    Value: !Ref Repository
+    Export:
+      Name: !Sub "${ProjectSlug}-EcrRepositoryName"
+  RepositoryUri:
+    Description: ECR repository URI
+    Value: !GetAtt Repository.RepositoryUri
+    Export:
+      Name: !Sub "${ProjectSlug}-EcrRepositoryUri"
+  RepositoryArn:
+    Description: ECR repository ARN
+    Value: !GetAtt Repository.Arn
+    Export:
+      Name: !Sub "${ProjectSlug}-EcrRepositoryArn"

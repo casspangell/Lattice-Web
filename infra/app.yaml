@@ -1,0 +1,305 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Lattice demo ECS Fargate service behind an HTTP ALB
+
+Parameters:
+  ProjectSlug:
+    Type: String
+    Default: lattice
+    AllowedPattern: "^[a-z][a-z0-9-]{1,30}$"
+  ImageUri:
+    Type: String
+    Description: Full ECR image URI, including tag
+  AppPort:
+    Type: Number
+    Default: 3000
+  DesiredCount:
+    Type: Number
+    Default: 1
+  GitHubOwnerRepo:
+    Type: String
+    Default: casspangell/Lattice-Web
+    Description: GitHub owner/repo allowed to assume the deploy role from main
+
+Resources:
+  Cluster:
+    Type: AWS::ECS::Cluster
+    Properties:
+      ClusterName: !Sub "${ProjectSlug}-cluster"
+      ClusterSettings:
+        - Name: containerInsights
+          Value: disabled
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectSlug
+
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/ecs/${ProjectSlug}"
+      RetentionInDays: 14
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectSlug
+
+  TaskExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ProjectSlug}-ecs-execution"
+      Path: /workload/
+      PermissionsBoundary: !Sub arn:aws:iam::${AWS::AccountId}:policy/AgentWorkloadBoundary
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: !Sub "${ProjectSlug}-ecs-execution"
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub "${LogGroup.Arn}:*"
+              - Effect: Allow
+                Action:
+                  - ecr:GetAuthorizationToken
+                Resource: "*"
+              - Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:BatchGetImage
+                Resource:
+                  Fn::ImportValue: !Sub "${ProjectSlug}-EcrRepositoryArn"
+              - Effect: Allow
+                Action:
+                  - ssm:GetParameters
+                  - ssm:GetParameter
+                Resource: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${ProjectSlug}/*"
+              - Effect: Allow
+                Action:
+                  - kms:Decrypt
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    kms:ViaService: !Sub "ssm.${AWS::Region}.amazonaws.com"
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectSlug
+
+  TaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ProjectSlug}-ecs-task"
+      Path: /workload/
+      PermissionsBoundary: !Sub arn:aws:iam::${AWS::AccountId}:policy/AgentWorkloadBoundary
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectSlug
+
+  GitHubDeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ProjectSlug}-github-deploy"
+      Path: /workload/
+      PermissionsBoundary: !Sub arn:aws:iam::${AWS::AccountId}:policy/AgentWorkloadBoundary
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub "repo:${GitHubOwnerRepo}:ref:refs/heads/main"
+      Policies:
+        - PolicyName: !Sub "${ProjectSlug}-github-deploy"
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ecr:GetAuthorizationToken
+                Resource: "*"
+              - Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:BatchGetImage
+                  - ecr:CompleteLayerUpload
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:InitiateLayerUpload
+                  - ecr:PutImage
+                  - ecr:UploadLayerPart
+                Resource:
+                  Fn::ImportValue: !Sub "${ProjectSlug}-EcrRepositoryArn"
+              - Effect: Allow
+                Action:
+                  - ecs:UpdateService
+                  - ecs:DescribeServices
+                Resource: !Sub "arn:aws:ecs:${AWS::Region}:${AWS::AccountId}:service/${ProjectSlug}-cluster/${ProjectSlug}-service"
+              - Effect: Allow
+                Action:
+                  - ecs:ListServices
+                  - ecs:DescribeClusters
+                Resource: !GetAtt Cluster.Arn
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectSlug
+
+  TaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub "${ProjectSlug}-task"
+      Cpu: "256"
+      Memory: "512"
+      NetworkMode: awsvpc
+      RequiresCompatibilities:
+        - FARGATE
+      RuntimePlatform:
+        CpuArchitecture: X86_64
+        OperatingSystemFamily: LINUX
+      ExecutionRoleArn: !GetAtt TaskExecutionRole.Arn
+      TaskRoleArn: !GetAtt TaskRole.Arn
+      ContainerDefinitions:
+        - Name: !Sub "${ProjectSlug}-app"
+          Image: !Ref ImageUri
+          Essential: true
+          PortMappings:
+            - ContainerPort: !Ref AppPort
+              Protocol: tcp
+          Environment:
+            - Name: PORT
+              Value: !Ref AppPort
+            - Name: HOSTNAME
+              Value: 0.0.0.0
+            - Name: NODE_ENV
+              Value: production
+            - Name: NEXT_TELEMETRY_DISABLED
+              Value: "1"
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref LogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: ecs
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectSlug
+
+  LoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Name: !Sub "${ProjectSlug}-alb"
+      Type: application
+      Scheme: internet-facing
+      IpAddressType: ipv4
+      Subnets:
+        - Fn::ImportValue: !Sub "${ProjectSlug}-PublicSubnet1Id"
+        - Fn::ImportValue: !Sub "${ProjectSlug}-PublicSubnet2Id"
+      SecurityGroups:
+        - Fn::ImportValue: !Sub "${ProjectSlug}-AlbSecurityGroupId"
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectSlug
+
+  TargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: !Sub "${ProjectSlug}-tg"
+      VpcId:
+        Fn::ImportValue: !Sub "${ProjectSlug}-VpcId"
+      Port: !Ref AppPort
+      Protocol: HTTP
+      TargetType: ip
+      HealthCheckEnabled: true
+      HealthCheckPath: /health
+      HealthCheckProtocol: HTTP
+      Matcher:
+        HttpCode: "200"
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 3
+      HealthCheckIntervalSeconds: 30
+      HealthCheckTimeoutSeconds: 5
+      TargetGroupAttributes:
+        - Key: deregistration_delay.timeout_seconds
+          Value: "15"
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectSlug
+
+  HttpListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref LoadBalancer
+      Port: 80
+      Protocol: HTTP
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref TargetGroup
+
+  Service:
+    Type: AWS::ECS::Service
+    DependsOn: HttpListener
+    Properties:
+      ServiceName: !Sub "${ProjectSlug}-service"
+      Cluster: !Ref Cluster
+      TaskDefinition: !Ref TaskDefinition
+      DesiredCount: !Ref DesiredCount
+      LaunchType: FARGATE
+      PlatformVersion: "1.4.0"
+      HealthCheckGracePeriodSeconds: 60
+      DeploymentConfiguration:
+        MaximumPercent: 200
+        MinimumHealthyPercent: 100
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: ENABLED
+          Subnets:
+            - Fn::ImportValue: !Sub "${ProjectSlug}-PublicSubnet1Id"
+            - Fn::ImportValue: !Sub "${ProjectSlug}-PublicSubnet2Id"
+          SecurityGroups:
+            - Fn::ImportValue: !Sub "${ProjectSlug}-TaskSecurityGroupId"
+      LoadBalancers:
+        - ContainerName: !Sub "${ProjectSlug}-app"
+          ContainerPort: !Ref AppPort
+          TargetGroupArn: !Ref TargetGroup
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectSlug
+
+Outputs:
+  AlbUrl:
+    Description: Public HTTP URL for the demo
+    Value: !Sub "http://${LoadBalancer.DNSName}"
+    Export:
+      Name: !Sub "${ProjectSlug}-AlbUrl"
+  ClusterName:
+    Value: !Ref Cluster
+    Export:
+      Name: !Sub "${ProjectSlug}-ClusterName"
+  ServiceName:
+    Value: !GetAtt Service.Name
+    Export:
+      Name: !Sub "${ProjectSlug}-ServiceName"
+  GitHubDeployRoleArn:
+    Description: Put this value in the GitHub repository variable AWS_ROLE_ARN
+    Value: !GetAtt GitHubDeployRole.Arn
+    Export:
+      Name: !Sub "${ProjectSlug}-GitHubDeployRoleArn"
+  LogGroupName:
+    Value: !Ref LogGroup
+    Export:
+      Name: !Sub "${ProjectSlug}-LogGroupName"
